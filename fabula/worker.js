@@ -6,7 +6,11 @@
 //   BOT_TOKEN  — секрет, токен бота з BotFather (у репозиторій НЕ класти)
 //   CHANNEL    — @fabula_crime
 //   OWNER_ID   — ваш id (бот покаже його на /id)
-//   QUEUE_URL  — адреса queue.json на GitHub Pages
+//   QUEUE_URL  — адреса queue.json на GitHub Pages (старий, публічний спосіб)
+//   QUEUE_REPO — приватний репозиторій з чергою, напр. owner/fabula-content (новий спосіб)
+//   GH_TOKEN   — секрет: fine-grained токен GitHub лише на читання цього репозиторію (Contents: Read-only)
+// Якщо задано QUEUE_REPO і GH_TOKEN, черга й картки беруться з приватного репозиторію,
+// а картки Telegram отримує через цей воркер (/c/…?k=…); інакше — як раніше, з QUEUE_URL.
 // Прив'язка KV: STATE (сховище fabula-state).
 // Тригер Cron: 0 17 * * *  (19:00 за Києвом узимку; з 29 березня — 0 16 * * *).
 
@@ -30,21 +34,52 @@ function kyivDate(d = new Date()) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: KYIV, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 }
 
+const privateMode = (env) => !!(env.QUEUE_REPO && env.GH_TOKEN);
+let ORIGIN = '';
+
+// Файл із приватного репозиторію (GitHub API, «сирий» вміст).
+function repoFile(env, path) {
+  const p = path.split('/').map(encodeURIComponent).join('/');
+  return fetch(`https://api.github.com/repos/${env.QUEUE_REPO}/contents/${p}`, {
+    headers: { authorization: 'Bearer ' + env.GH_TOKEN, accept: 'application/vnd.github.raw', 'user-agent': 'fabula-bot' },
+    cf: { cacheTtl: 0 },
+  });
+}
+
 async function loadQueue(env) {
-  const r = await fetch(env.QUEUE_URL + '?t=' + Date.now(), { cf: { cacheTtl: 0 } });
+  const r = privateMode(env)
+    ? await repoFile(env, 'queue.json')
+    : await fetch(env.QUEUE_URL + '?t=' + Date.now(), { cf: { cacheTtl: 0 } });
   if (!r.ok) throw new Error('queue.json: HTTP ' + r.status);
   return (await r.json()).posts || [];
+}
+
+async function hmac(env, s) {
+  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('fabula-card:' + env.BOT_TOKEN + ':' + s));
+  return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 20);
+}
+
+// Адреса картки для прев'ю: у приватному режимі — через цей воркер із підписом, інакше — поряд із QUEUE_URL.
+async function cardUrl(env, card) {
+  if (!privateMode(env)) return new URL(card, env.QUEUE_URL).href;
+  const origin = ORIGIN || (await env.STATE.get('origin')) || '';
+  return `${origin}/c/${card.split('/').map(encodeURIComponent).join('/')}?k=${await hmac(env, card)}`;
+}
+
+async function setupKey(env) {
+  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('fabula-setup:' + env.BOT_TOKEN));
+  return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 24);
 }
 
 const getState = (env, id) => env.STATE.get('p:' + id); // null | draft | sent | skip
 const setState = (env, id, v) => env.STATE.put('p:' + id, v);
 const postText = async (env, post) => (await env.STATE.get('t:' + post.id)) || post.text;
 
-function withPreview(env, post, text) {
+async function withPreview(env, post, text) {
   const body = { text, parse_mode: 'HTML' };
   if (post.card) {
     // Картка над текстом як велике прев'ю: так текст може бути до 4096 знаків.
-    body.link_preview_options = { url: new URL(post.card, env.QUEUE_URL).href, prefer_large_media: true, show_above_text: true };
+    body.link_preview_options = { url: await cardUrl(env, post.card), prefer_large_media: true, show_above_text: true };
   } else {
     body.link_preview_options = { is_disabled: true };
   }
@@ -63,7 +98,7 @@ async function sendDraft(env, post, note = '') {
   const text = await postText(env, post);
   const full = head + '\n\n' + text;
   if (full.length > 4096) await tg(env, 'sendMessage', { chat_id: env.OWNER_ID, text: head, parse_mode: 'HTML' });
-  const body = withPreview(env, post, full.length > 4096 ? text : full);
+  const body = await withPreview(env, post, full.length > 4096 ? text : full);
   body.chat_id = env.OWNER_ID;
   body.reply_markup = { inline_keyboard: [actionRow(post.id), ...urlRows(post)] };
   const r = await tg(env, 'sendMessage', body);
@@ -82,7 +117,7 @@ async function sendDraft(env, post, note = '') {
 }
 
 async function publish(env, post) {
-  const body = withPreview(env, post, await postText(env, post));
+  const body = await withPreview(env, post, await postText(env, post));
   body.chat_id = env.CHANNEL;
   const rows = urlRows(post);
   if (rows.length) body.reply_markup = { inline_keyboard: rows };
@@ -178,6 +213,7 @@ async function onMessage(env, m) {
   const isOwner = String(m.from && m.from.id) === String(env.OWNER_ID);
   const text = (m.text || '').trim();
   if (text === '/id') return tg(env, 'sendMessage', { chat_id: m.chat.id, text: String(m.from.id) });
+  if (isOwner && text === '/setup') return tg(env, 'sendMessage', { chat_id: m.chat.id, text: 'Адреса налаштування (лише для вас):\n' + (ORIGIN || 'https://<адреса воркера>') + '/setup?key=' + (await setupKey(env)), link_preview_options: { is_disabled: true } });
   if (!isOwner) {
     return tg(env, 'sendMessage', {
       chat_id: m.chat.id,
@@ -261,7 +297,20 @@ async function daily(env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    ORIGIN = url.origin;
+    // Картка з приватного репозиторію для прев'ю в Telegram: лише з правильним підписом.
+    if (url.pathname.startsWith('/c/') && request.method === 'GET') {
+      if (!privateMode(env)) return new Response('Not found', { status: 404 });
+      const card = url.pathname.slice(3).split('/').map(decodeURIComponent).join('/');
+      if (!/^cards\/[\w.-]+\.(jpg|jpeg|png)$/i.test(card) || url.searchParams.get('k') !== (await hmac(env, card))) return new Response('Not found', { status: 404 });
+      const r = await repoFile(env, card);
+      if (!r.ok) return new Response('Not found', { status: 404 });
+      return new Response(r.body, { headers: { 'content-type': /png$/i.test(card) ? 'image/png' : 'image/jpeg', 'cache-control': 'public, max-age=31536000, immutable' } });
+    }
     if (url.pathname === '/setup') {
+      // Після першого налаштування (OWNER_ID вписано) — лише з ключем: /setup?key=… (адресу дає команда /setup у боті).
+      if (env.OWNER_ID && url.searchParams.get('key') !== (await setupKey(env))) return new Response('Not found', { status: 404 });
+      await env.STATE.put('origin', url.origin);
       const secret = await webhookSecret(env.BOT_TOKEN);
       const wh = await tg(env, 'setWebhook', { url: url.origin + '/hook', secret_token: secret, allowed_updates: ['message', 'callback_query'] });
       const cmd = await tg(env, 'setMyCommands', {
@@ -282,10 +331,11 @@ export default {
       }
       let queue = null;
       try { queue = (await loadQueue(env)).length; } catch (e) { queue = String(e.message); }
-      return Response.json({ webhook: wh.ok, commands: cmd.ok, channel: env.CHANNEL || null, owner: !!env.OWNER_ID, owner_hint: ownerHint, kv: !!env.STATE, queue });
+      return Response.json({ webhook: wh.ok, commands: cmd.ok, channel: env.CHANNEL || null, owner: !!env.OWNER_ID, owner_hint: ownerHint, kv: !!env.STATE, queue, source: privateMode(env) ? 'private repo ' + env.QUEUE_REPO : 'QUEUE_URL' });
     }
     if (url.pathname === '/hook' && request.method === 'POST') {
       if (request.headers.get('X-Telegram-Bot-Api-Secret-Token') !== (await webhookSecret(env.BOT_TOKEN))) return new Response('forbidden', { status: 403 });
+      if (privateMode(env) && !(await env.STATE.get('origin'))) await env.STATE.put('origin', url.origin);
       const u = await request.json();
       try {
         if (u.callback_query) await onCallback(env, u.callback_query);

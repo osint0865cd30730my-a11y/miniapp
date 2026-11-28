@@ -35,3 +35,18 @@
 - Щодня бот перевіряє три дні наперед: якщо днів без поста більше, ніж постів у резерві, нагадує, які саме дати порожні.
 
 Токен бота зберігається лише в секретах Cloudflare. Репозиторій публічний — токенів і id у ньому немає й не повинно бути.
+
+## /setup з ключем
+
+Коли `OWNER_ID` вписано, `/setup` працює лише з ключем: напишіть боту `/setup`, він надішле адресу `…/setup?key=…`. Без ключа — «Not found».
+
+## Приватна черга (щоб пости не було видно наперед)
+
+Воркер уміє брати `queue.json` і картки з приватного репозиторію. Поки змінних нижче немає, усе працює як раніше, з `QUEUE_URL`.
+
+1. GitHub → New repository → назва `fabula-content`, **Private**. Перенести туди `queue.json`, `cards/`, `tools/` (структура та сама, без теки `fabula/`).
+2. GitHub → Settings → Developer settings → Fine-grained tokens → Generate: Repository access — лише `fabula-content`; Permissions → Contents: **Read-only**. Строк дії — на ваш розсуд (після закінчення бот перестане бачити чергу й напише про помилку).
+3. Воркер `fabula-bot` → Settings → Variables and Secrets: `GH_TOKEN` (тип **Secret**) — цей токен; `QUEUE_REPO` (Text) — `<власник>/fabula-content`.
+4. Deploy, потім адреса з `/setup` у боті: у відповіді має бути `"source": "private repo …"`. `/fabula` у боті — стан черги з приватного репозиторію.
+5. Картки Telegram тепер отримує через воркер (`/c/cards/…?k=…`, адреса з підписом, підібрати її не можна).
+

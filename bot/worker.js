@@ -493,6 +493,14 @@ async function hookSecret(env) {
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 48);
 }
 
+// Ключ до /setup: виводиться з токена, нікуди не записується. Без нього /setup працює лише до першого
+// налаштування (поки не вписано OWNER_ID); далі адресу з ключем власник отримує командою /setup у боті.
+let ORIGIN = "";
+async function setupKey(env) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("lexa-setup:" + env.BOT_TOKEN));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 24);
+}
+
 /* ---------- перевірка посилань ---------- */
 
 const CASE_RE = /\d{1,4}\/\d{1,6}\/\d{2}(?:-к)?/g;
@@ -822,6 +830,7 @@ async function onMessage(env, msg) {
   }
   if (/^\/id\b/.test(text)) return tg(env, "sendMessage", { chat_id: msg.chat.id, text: "Ваш id у Telegram: <code>" + msg.chat.id + "</code>", parse_mode: "HTML" });
   if (isOwner(env, msg.chat.id)) {
+    if (/^\/setup\b/.test(text)) return tg(env, "sendMessage", { chat_id: msg.chat.id, text: "Адреса налаштування (лише для вас):\n" + (ORIGIN || "https://<адреса воркера>") + "/setup?key=" + await setupKey(env), link_preview_options: { is_disabled: true } });
     if (/^\/(kanal|channel)\b/.test(text)) return sendChannelMenu(env, msg.chat.id);
     if (/^\/post\b/.test(text)) return chReady(env) ? ownDraft(env, msg) : sendChannelMenu(env, msg.chat.id);
     if (env.SUBS && msg.reply_to_message && !text.startsWith("/") && await editDraft(env, msg)) return;
@@ -1321,6 +1330,7 @@ async function onChannelCallback(env, cq) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    ORIGIN = url.origin;
     if (!env.BOT_TOKEN) return new Response("BOT_TOKEN не задано: додайте його в Settings → Variables and Secrets", { status: 500 });
 
     if (request.method === "POST" && url.pathname === "/webhook") {
@@ -1340,6 +1350,8 @@ export default {
 
     if (url.pathname === "/setup") {
       // Лише підключає вебхук до цього ж воркера й задає команди; повторний виклик нічого не ламає.
+      // Після першого налаштування (OWNER_ID вписано) — лише з ключем: /setup?key=… (власник отримує адресу командою /setup у боті).
+      if (env.OWNER_ID && url.searchParams.get("key") !== await setupKey(env)) return new Response("Not found", { status: 404 });
       const hook = await tg(env, "setWebhook", {
         url: url.origin + "/webhook",
         secret_token: await hookSecret(env),
