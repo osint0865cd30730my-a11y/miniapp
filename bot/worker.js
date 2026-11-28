@@ -1161,7 +1161,7 @@ const chControls = d => [[
   { text: "✅ Опублікувати", callback_data: "ch:pub" },
   ...(["pos", "fact", "case", "quiz"].includes(d.kind) ? [{ text: "🔁 Інший", callback_data: "ch:alt" }] : []),
   { text: "✖ Пропустити", callback_data: "ch:skip" },
-]];
+], ...(d.poll ? [] : [[{ text: "✏️ Редагувати текст", callback_data: "ch:edit" }]])];
 // текст поста: HTML від бота або текст власника з його ж форматуванням (entities). Пост із картинкою (d.photo) —
 // це фото з підписом: ті самі текст і кнопки, але поля caption / caption_entities і ліміт 1024 символи.
 const CAPTION_MAX = 1024;
@@ -1224,15 +1224,27 @@ async function sendChannelMenu(env, chatId) {
   const text = ch.ok
     ? "<b>Канал: " + esc(ch.result.title || env.CHANNEL) + "</b>\nУже опубліковано або пропущено: позицій — " + st.pos.length + ", «цифр дня» — " + st.fact.length + "." +
       "\n\nЧернетки приходять сюди за розкладом. У канал пост потрапляє лише після «Опублікувати»." +
-      "\nЩоб виправити текст, відповідайте на чернетку (reply) новим текстом. Свій пост: <code>/post текст</code>."
+      "\nЩоб виправити текст, натисніть під чернеткою «✏️ Редагувати текст» (або відповідайте на чернетку новим текстом). Свій пост: <code>/post текст</code>."
     : "Бот не бачить канал <code>" + esc(env.CHANNEL) + "</code>: " + esc(ch.description || "помилка") + ".\nДодайте бота адміністратором каналу з правом публікувати повідомлення і перевірте змінну CHANNEL.";
   return tg(env, "sendMessage", { chat_id: chatId, text, parse_mode: "HTML",
     reply_markup: ch.ok ? { inline_keyboard: [[{ text: "Позиція дня", callback_data: "ch:new:pos" }, { text: "Цифра дня", callback_data: "ch:new:fact" }], [{ text: "Тижневий огляд", callback_data: "ch:new:week" }], [{ text: "Справа тижня", callback_data: "ch:new:case" }, { text: "Вікторина", callback_data: "ch:new:quiz" }]] } : undefined });
 }
 
-// Власник відповів на чернетку новим текстом — замінюємо текст, кнопки лишаються.
+// «Редагувати текст»: бот надсилає поточний текст окремим повідомленням (з тим самим форматуванням) і просить
+// відповісти на нього виправленим текстом. ch:e:<id цього повідомлення> → id чернетки.
+async function sendEditPrompt(env, chatId, mid, d) {
+  await tg(env, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text: "✏️ <b>Редагування.</b> Нижче — поточний текст поста. Скопіюйте його (утримуйте повідомлення → «Копіювати»), виправте і надішліть <b>відповіддю на нього</b>. Жирний, курсив і посилання зберігаються. Кнопки під постом не зміняться." });
+  const body = d.mode === "HTML" ? { text: d.text, parse_mode: "HTML" } : { text: d.text, entities: d.entities || [] };
+  const r = await tg(env, "sendMessage", { chat_id: chatId, ...body, link_preview_options: { is_disabled: true },
+    reply_markup: { force_reply: true, input_field_placeholder: "Виправлений текст поста" } });
+  if (r.ok) await env.SUBS.put("ch:e:" + r.result.message_id, String(mid), { expirationTtl: CH_DRAFT_TTL });
+  return r;
+}
+
+// Власник відповів на чернетку (або на текст із «Редагувати текст») новим текстом — замінюємо текст, кнопки лишаються.
 async function editDraft(env, msg) {
-  const mid = msg.reply_to_message.message_id, d = await env.SUBS.get("ch:d:" + mid, "json");
+  const rid = msg.reply_to_message.message_id;
+  const mid = Number(await env.SUBS.get("ch:e:" + rid)) || rid, d = await env.SUBS.get("ch:d:" + mid, "json");
   if (!d) return false;
   if (d.poll) {
     await tg(env, "sendMessage", { chat_id: msg.chat.id, text: "Текст вікторини не редагується: питання й варіанти беруться з даних. Натисніть «Інший» або «Пропустити»." });
@@ -1246,7 +1258,8 @@ async function editDraft(env, msg) {
   const { photo, ...body } = chMsg(d, chControls(d));
   const r = await tg(env, d.photo ? "editMessageCaption" : "editMessageText", { chat_id: msg.chat.id, message_id: mid, ...body });
   if (r.ok) await putDraft(env, mid, d);
-  await tg(env, "sendMessage", { chat_id: msg.chat.id, text: r.ok ? "Текст чернетки оновлено. Перевірте її вище й натисніть «Опублікувати»." : "Не вдалося оновити чернетку: " + (r.description || "помилка") });
+  await tg(env, "sendMessage", { chat_id: msg.chat.id, text: r.ok ? "Текст чернетки оновлено. Перевірте її вище й натисніть «Опублікувати»." : "Не вдалося оновити чернетку: " + (r.description || "помилка"),
+    ...(r.ok ? { reply_parameters: { message_id: mid, allow_sending_without_reply: true } } : {}) });
   return true;
 }
 
@@ -1275,6 +1288,11 @@ async function onChannelCallback(env, cq) {
   }
   const d = await env.SUBS.get("ch:d:" + mid, "json");
   if (!d) return answer("Чернетка застаріла. Нову дає /kanal.", true);
+  if (act === "edit") {
+    if (d.poll) return answer("Текст вікторини не редагується: питання й варіанти беруться з даних.", true);
+    await answer();
+    return sendEditPrompt(env, chatId, mid, d);
+  }
   const done = async (label, url) => {
     await env.SUBS.delete("ch:d:" + mid);
     return tg(env, "editMessageReplyMarkup", { chat_id: chatId, message_id: mid,

@@ -92,6 +92,7 @@ const actionRow = (id) => [
   { text: '🔁 Інший', callback_data: 'alt:' + id },
   { text: '✖ Пропустити', callback_data: 'skip:' + id },
 ];
+const editRow = (id) => [{ text: '✏️ Редагувати текст', callback_data: 'edit:' + id }];
 
 async function sendDraft(env, post, note = '') {
   const head = `🗂 <b>Чернетка Fabula</b> · ${esc(post.rubric || '')} · ${post.date || 'резерв'}${note ? '\n' + esc(note) : ''}`;
@@ -100,7 +101,7 @@ async function sendDraft(env, post, note = '') {
   if (full.length > 4096) await tg(env, 'sendMessage', { chat_id: env.OWNER_ID, text: head, parse_mode: 'HTML' });
   const body = await withPreview(env, post, full.length > 4096 ? text : full);
   body.chat_id = env.OWNER_ID;
-  body.reply_markup = { inline_keyboard: [actionRow(post.id), ...urlRows(post)] };
+  body.reply_markup = { inline_keyboard: [actionRow(post.id), editRow(post.id), ...urlRows(post)] };
   const r = await tg(env, 'sendMessage', body);
   if (r.ok) {
     await env.STATE.put('d:' + r.result.message_id, post.id, { expirationTtl: 60 * 60 * 24 * 21 });
@@ -192,6 +193,15 @@ async function onCallback(env, cq) {
     if (!r.ok) return tg(env, 'answerCallbackQuery', { callback_query_id: cq.id, text: 'Помилка: ' + (r.description || ''), show_alert: true });
     await done('✅ Опубліковано');
     return tg(env, 'answerCallbackQuery', { callback_query_id: cq.id, text: 'Опубліковано' });
+  }
+  if (act === 'edit') {
+    // Поточний текст окремим повідомленням: скопіювати, виправити, надіслати відповіддю на нього.
+    await tg(env, 'answerCallbackQuery', { callback_query_id: cq.id });
+    await tg(env, 'sendMessage', { chat_id: msg.chat.id, parse_mode: 'HTML', text: '✏️ <b>Редагування.</b> Нижче — поточний текст поста. Скопіюйте його (утримуйте повідомлення → «Копіювати»), виправте і надішліть <b>відповіддю на нього</b>. Жирний, курсив і посилання зберігаються; картка й кнопки не зміняться.' });
+    const r = await tg(env, 'sendMessage', { chat_id: msg.chat.id, text: await postText(env, post), parse_mode: 'HTML', link_preview_options: { is_disabled: true },
+      reply_markup: { force_reply: true, input_field_placeholder: 'Виправлений текст поста' } });
+    if (r.ok) await env.STATE.put('d:' + r.result.message_id, id, { expirationTtl: 60 * 60 * 24 * 21 });
+    return;
   }
   if (act === 'skip') {
     await setState(env, id, 'skip');
