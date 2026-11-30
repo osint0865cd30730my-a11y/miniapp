@@ -36,9 +36,10 @@ a{color:var(--link);text-decoration:none}
 .hdr h1{font-size:17px;font-weight:800;letter-spacing:-.01em;margin:0;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hdr.top h1{font-size:22px;letter-spacing:-.02em}
 .hdr .mk{width:28px;height:28px;flex:none}
-.hdr .share{flex:none;width:36px;height:36px;margin-right:-6px;border-radius:10px;display:grid;place-items:center;color:var(--link)}
-.hdr .share svg{width:22px;height:22px;fill:currentColor}
-.hdr .share:active{background:var(--sep,rgba(127,127,127,.15))}
+.hdr .share{flex:none;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px 0 10px;border-radius:999px;font-size:14px;font-weight:600;color:var(--link);border:1px solid rgba(127,176,255,.28);background:rgba(127,176,255,.08)}
+.hdr .share svg{width:18px;height:18px;fill:currentColor}
+.hdr .share.on,.hdr .share:active{background:rgba(127,176,255,.2)}
+@media (max-width:380px){.hdr .share span{display:none}.hdr .share{padding:0 9px}}
 .back{flex:none;display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 12px 0 10px;border-radius:999px;
   background:var(--fill);border:1px solid var(--line);color:var(--text);font-size:15px;font-weight:600}
 .demo{flex:none;display:inline-block;vertical-align:middle;font-size:11px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--gold-t);background:var(--warn-bg);border:1px solid rgba(255,194,61,.32);padding:3px 8px;border-radius:999px}
@@ -314,8 +315,11 @@ const MOCK = '<span class="demo">Макет</span>';
 function posRow(p){ const d=p.d[0]||[];
   return '<button class="row" data-a="pos" data-v="'+p.i+'"><span class="main"><span class="t" style="font-size:15px">'+esc(p.h||p.t)+'</span><div class="s">'+court(p)+(d[1]?' · '+fd(d[1]):'')+(p.r.length?' · '+esc(p.r.slice(0,2).join(", ")):'')+'</div>'+((p.m||depBy(p)||refPending(p).length)?'<div class="s">'+mBadge(p)+'</div>':'')+'</span><span class="chev">›</span></button>'; }
 const MARK='<svg class="mk" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="lxg" gradientUnits="userSpaceOnUse" x1="40" y1="14" x2="66" y2="86"><stop offset="0" stop-color="#3D8BFF"/><stop offset="1" stop-color="#FFC23D"/></linearGradient></defs><g transform="translate(-1 0)"><path d="M18 28 L32 14 L44 14 L44 64 L66 64 L66 78 L58 86 L18 86 Z" fill="url(#lxg)"/><rect x="72" y="76" width="14" height="10" rx="2" fill="url(#lxg)"/></g></svg>';
-function header(title,back,mock){ if(back) S.title=title; return '<header class="hdr'+(back?'':' top')+'">'+(back?'<button class="back" data-a="back" aria-label="Назад">‹ Назад</button>':MARK)+'<h1>'+esc(title)+'</h1>'+(mock?'<span class="demo" title="Числа й приклади на цьому екрані умовні">Макет</span>':'')+
-  (back?'<button class="share" data-a="share" aria-label="Поділитися посиланням на цей екран" title="Посилання на цей екран"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.6 13.4a1 1 0 0 0 1.4 0l3.6-3.6a3 3 0 0 0-4.2-4.2l-1.5 1.5a1 1 0 1 0 1.4 1.4l1.5-1.5a1 1 0 0 1 1.4 1.4L10.6 12a1 1 0 0 0 0 1.4Zm2.8-2.8a1 1 0 0 0-1.4 0l-3.6 3.6a3 3 0 0 0 4.2 4.2l1.5-1.5a1 1 0 1 0-1.4-1.4l-1.5 1.5a1 1 0 0 1-1.4-1.4l3.6-3.6a1 1 0 0 0 0-1.4Z"/></svg></button>':'')+'</header>'; }
+// У Telegram «Назад» — системна стрілка Telegram угорі (BackButton), тому власну кнопку не показуємо, щоб не дублювати.
+const IN_TG=(()=>{ try{ const tg=window.Telegram&&window.Telegram.WebApp; return !!(tg&&tg.platform&&tg.platform!=="unknown"); }catch(_){ return false; } })();
+const SHARE_ICO='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a1 1 0 0 1 .7.3l3.5 3.5a1 1 0 1 1-1.4 1.4L13 6.4V14a1 1 0 1 1-2 0V6.4L9.2 8.2a1 1 0 0 1-1.4-1.4l3.5-3.5A1 1 0 0 1 12 3ZM6 11a1 1 0 0 1 1 1v6a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-6a1 1 0 1 1 2 0v6a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-6a1 1 0 0 1 1-1Z"/></svg>';
+function header(title,back,mock){ if(back) S.title=title; return '<header class="hdr'+(back?'':' top')+'">'+(back?(IN_TG?'':'<button class="back" data-a="back" aria-label="Назад">‹ Назад</button>'):MARK)+'<h1>'+esc(title)+'</h1>'+(mock?'<span class="demo" title="Числа й приклади на цьому екрані умовні">Макет</span>':'')+
+  (back?'<button class="share'+(S.sharePanel?' on':'')+'" data-a="share" aria-label="Поділитися посиланням на цей екран">'+SHARE_ICO+'<span>Поділитися</span></button>':'')+'</header>'; }
 /* ===== Посилання на конкретний екран =====
    Стан екрана (орган, вкладка, шлях екранів, період і область) → короткий код у start_param Telegram:
    https://t.me/lexa_praktyka_bot/praktyka?startapp=s-<base64url>. Той самий код працює і як #s-<код> у вебверсії. */
