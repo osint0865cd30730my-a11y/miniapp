@@ -378,7 +378,17 @@ function pager(id,n){ const pages=Math.ceil(n/PG); if(pages<2) return ''; const 
   return '<div class="pager" role="navigation" aria-label="Сторінки">'+h+'</div>'; }
 function listBlock(id,idx,fn){ const cur=Math.min(S.pg[id]||0,Math.max(0,Math.ceil(idx.length/PG)-1)); return idx.slice(cur*PG,cur*PG+PG).map(fn||vrowE).join("")+pager(id,idx.length); }
 const AP_L=["Вирок залишено без змін","Змінено покарання","Змінено в іншій частині","Скасовано, призначено новий розгляд","Скасовано, провадження закрито","Апеляційний суд ухвалив новий вирок","Скасовано (інший результат)","Апеляцію не розглянуто по суті","На апеляційному розгляді"];
-const vrowAp = vi => { const x=G.V[vi], a=(G.ap||{})[vi], c=G.C[x[3]]; return '<a class="row" href="https://reyestr.court.gov.ua/Review/'+a[1]+'" target="_blank" rel="noopener"><span class="main"><span class="t" style="font-size:15px">'+esc(AP_L[a[0]])+'</span><div class="s">Вирок '+x[1]+' · '+esc(c[0])+' · справа № '+esc(x[2])+'</div></span><span class="chev">↗</span></a>'; };
+const KS_L=["Залишено без змін","Змінено","Скасовано, новий розгляд в апеляції","Скасовано, новий розгляд у першій інстанції","Скасовано, провадження закрито","Скасовано (інший результат)"];
+const ksLine = (vi,g) => { const k=((g||G).ks||{})[vi]; return k?'<div class="s">Касація: '+esc(KS_L[k[0]].toLowerCase())+'</div>':''; };
+const vrowAp = vi => { const x=G.V[vi], a=(G.ap||{})[vi], c=G.C[x[3]]; return '<a class="row" href="https://reyestr.court.gov.ua/Review/'+a[1]+'" target="_blank" rel="noopener"><span class="main"><span class="t" style="font-size:15px">'+esc(AP_L[a[0]])+'</span><div class="s">Вирок '+x[1]+' · '+esc(c[0])+' · справа № '+esc(x[2])+'</div>'+ksLine(vi)+'</span><span class="chev">↗</span></a>'; };
+const vrowKs = vi => { const x=G.V[vi], k=G.ks[vi], a=(G.ap||{})[vi], c=G.C[x[3]]; return '<a class="row" href="https://reyestr.court.gov.ua/Review/'+k[1]+'" target="_blank" rel="noopener"><span class="main"><span class="t" style="font-size:15px">'+esc(KS_L[k[0]])+'</span><div class="s">Вирок '+x[1]+' · '+esc(c[0])+' · справа № '+esc(x[2])+'</div>'+(a?'<div class="s">Апеляція: '+esc(AP_L[a[0]].toLowerCase())+'</div>':'')+'</span><span class="chev">↗</span></a>'; };
+const KS_NOTE='Касацію шукали за номером справи серед усіх постанов ККС і Великої Палати ВС у кримінальних справах з 2018 р. (відкриті дані ДСА); береться остання постанова після дати вироку, результат визначено автоматично за резолютивною частиною. «Новий розгляд в апеляції» — скасовано ухвалу чи вирок апеляційного суду. Частина справ ще не дійшла до касації; ухвали ККС (про відмову у відкритті провадження тощо) тут не враховано. Натисніть на рядок, щоб відкрити постанову.';
+function kasSum(pre){
+  const K=G.ks||{}, ks=Object.keys(K).map(Number); if(!ks.length) return '';
+  const by=KS_L.map((_,c)=>ks.filter(i=>K[i][0]===c));
+  return '<div class="sh">Результат касації · ККС і ВП ВС <span class="badge b-ok">Дані ЄДРСР</span></div><div class="group">'+KS_L.map((l,c)=>{const id=pre+"|k"+c, open=S.sv===id, ix=by[c]; return ix.length?'<button class="row" data-a="sv" data-v="'+id+'"><span class="main"><span class="t" style="font-size:15px">'+l+'</span></span><span class="v">'+ix.length+'</span><span class="chev">'+(open?'⌄':'›')+'</span></button>'+(open?listBlock(id,ix,vrowKs):''):''}).join("")+'</div>'+
+   '<p class="note">Вироків першої інстанції, у справах яких є постанова Верховного Суду після вироку: '+ks.length+'. '+KS_NOTE+'</p>';
+}
 const inReg = (vi,g) => g==="*"||G.C[G.V[vi][3]][1]===g;
 function partRows(p,g){ return p.r.filter(x=>inReg(x[0],g)); }
 // Повнота даних: скільки вироків знайдено і чому це не вся практика (згортається)
@@ -403,7 +413,7 @@ function vSentHome(){
   return header("Практика покарань")+'<div class="wrap">'+(S.inst==="all"?segVaks("sbu"):'')+perSel()+regSel()+complNote()+
    '<div class="sh">Вироки за підслідністю СБУ · '+esc(rname(S.reg))+' <span class="badge b-ok">Дані ЄДРСР</span></div><div class="group">'+
    arts.map(a=>{const n=artCount(a);const n2=S.reg2?artCountG(a,S.reg2):0;return (n||n2)?'<button class="row" data-a="sa" data-v="'+a+'"><span class="main"><span class="t">Ст. '+a+' КК</span>'+(ARTF[a]?'<div class="s">'+esc(ARTF[a])+'</div>':'')+'</span>'+two(n,n2)+'<span class="chev">›</span></button>':''}).join("")+'</div>'+
-   (S.per==="pre"&&G===GSP?apSum("sap","виправдувальні вироки і вироки з реальним позбавленням волі (без ст. 75 КК), ухвалені до 24.02.2022")+'<div class="sh">Касація</div><div class="group"><button class="row" data-a="kas" data-v="sbupre"><span class="main"><span class="t" style="font-size:15px">Постанови ККС у справах СБУ до 24.02.2022: де рішення скасовано або змінено</span></span><span class="chev">›</span></button></div>':'')+srcNote()+
+   (S.per==="pre"&&G===GSP?apSum("sap","виправдувальні вироки і вироки з реальним позбавленням волі (без ст. 75 КК), ухвалені до 24.02.2022")+'<div class="sh">Касація</div><div class="group"><button class="row" data-a="kas" data-v="sbupre"><span class="main"><span class="t" style="font-size:15px">Постанови ККС у справах СБУ до 24.02.2022: де рішення скасовано або змінено</span></span><span class="chev">›</span></button></div>':kasSum("skas"))+srcNote()+
    k111List()+'</div>';
 }
 function vPilot111(r){ kSet(r); return header(K!==KS?"Ст. 111 · "+K.name:"Пілот: ст. 111, Сумщина",true)+'<div class="wrap">'+sentHome111()+'</div>'; }
@@ -479,7 +489,7 @@ function vSentPart(v){
   const row=(id,label,idx,bar,n2)=>{const open=S.sv===id, cmp=g2!=='';
     const vals=cmp?'<span class="v2"><b class="ca">'+idx.length+(bar===undefined?'':' · '+pct(idx.length,t))+'</b><b class="cb">'+n2+(bar===undefined?'':' · '+pct(n2,t2))+'</b></span>':'<span class="v">'+idx.length+(bar===undefined?' із '+t:'')+'</span>';
     const bars=bar===undefined?(cmp?'<div class="s">'+pct(idx.length,t)+' · '+pct(n2,t2)+'</div>':''):'<div class="stack mini" style="margin-top:7px"><i class="c3" style="width:'+(t?idx.length/t*100:0)+'%"></i></div>'+(cmp?'<div class="stack mini" style="margin-top:4px"><i class="cmpB" style="width:'+(t2?n2/t2*100:0)+'%"></i></div>':'');
-    return '<button class="row" data-a="sv" data-v="'+esc(id)+'"'+(idx.length?'':' disabled')+'><span class="main"><span class="t"'+(bar===undefined?' style="font-size:15px"':'')+'>'+esc(label)+'</span>'+bars+'</span>'+vals+'<span class="chev">'+(idx.length?(open?'⌄':'›'):'')+'</span></button>'+(open?listBlock(id,idx,id.includes('|ap')?vrowAp:vrowE):'')};
+    return '<button class="row" data-a="sv" data-v="'+esc(id)+'"'+(idx.length?'':' disabled')+'><span class="main"><span class="t"'+(bar===undefined?' style="font-size:15px"':'')+'>'+esc(label)+'</span>'+bars+'</span>'+vals+'<span class="chev">'+(idx.length?(open?'⌄':'›'):'')+'</span></button>'+(open?listBlock(id,idx,id.includes('|ap')?vrowAp:id.includes('|ks')?vrowKs:vrowE):'')};
   let h=header((k==="без частини"?"":k+" ")+"ст. "+a+" КК",true)+'<div class="wrap'+(g2?' cmp':'')+'">'+regSel();
   if(s&&s.sanction) h+='<div class="sh">Санкція</div><div class="group"><div class="pad body">'+esc(s.sanction)+'</div></div>';
   const head=g2?esc(rname(g))+' — '+vyr(t)+' · '+esc(rname(g2))+' — '+vyr(t2):esc(rname(g))+' · '+vyr(t);
@@ -494,7 +504,9 @@ function vSentPart(v){
     const AP=G.ap||{}; if(Object.keys(AP).length){ const apx=(rows,c)=>rows.filter(x=>AP[x[0]]&&AP[x[0]][0]===c).map(x=>x[0]), none=rows=>rows.filter(x=>!AP[x[0]]).length;
     h+='<div class="sh">Апеляція <span class="badge b-ok">Дані ЄДРСР</span></div><div class="group">'+AP_L.map((l,c)=>{const ix=apx(rr,c),n2=apx(rr2,c).length;return (ix.length||n2)?row(v+"|ap"+c,l,ix,undefined,n2):''}).join("")+
      '<div class="row"><span class="main t" style="font-size:15px;color:var(--hint)">Апеляційного рішення у відкритих даних немає</span><span class="v">'+none(rr)+(g2?' · '+none(rr2):'')+'</span></div></div>'+
-     '<p class="note">Результат апеляції визначено автоматично за резолютивною частиною: береться перше апеляційне рішення по суті в цій справі після дати вироку. «Рішення немає» не означає, що вирок не оскаржували: частину рішень не опубліковано, а в деяких справах остання апеляційна ухвала стосується іншого питання. Натисніть на рядок, щоб відкрити рішення апеляційного суду.</p>'; } }
+     '<p class="note">Результат апеляції визначено автоматично за резолютивною частиною: береться перше апеляційне рішення по суті в цій справі після дати вироку. «Рішення немає» не означає, що вирок не оскаржували: частину рішень не опубліковано, а в деяких справах остання апеляційна ухвала стосується іншого питання. Натисніть на рядок, щоб відкрити рішення апеляційного суду.</p>'; }
+    const KSX=G.ks||{}; if(Object.keys(KSX).length){ const ksx=(rows,c)=>rows.filter(x=>KSX[x[0]]&&KSX[x[0]][0]===c).map(x=>x[0]), kn=rows=>rows.filter(x=>KSX[x[0]]).length;
+    if(kn(rr)||(g2&&kn(rr2))) h+='<div class="sh">Касація · ККС і ВП ВС <span class="badge b-ok">Дані ЄДРСР</span></div><div class="group">'+KS_L.map((l,c)=>{const ix=ksx(rr,c),n2=ksx(rr2,c).length;return (ix.length||n2)?row(v+"|ks"+c,l,ix,undefined,n2):''}).join("")+'</div><p class="note">'+KS_NOTE+'</p>'; } }
   h+='<p class="note">Вироки в кожному переліку — від найновіших, по '+PG+' на сторінці. Один вирок — одне значення, навіть якщо обвинувачених кілька. За сукупності показано покарання саме за цю частину. «Строк не розпізнано» — автоматичний розбір не знайшов строку, варто відкрити вирок. Заочні вироки не відображають реально відбуте покарання. Порівняння областей не є оцінкою судів чи суддів.</p>';
   return h+srcNote()+'</div>';
 }
@@ -636,7 +648,7 @@ function apSum(pre,what){
   const AP=G.ap||{}, ks=Object.keys(AP).map(Number); if(!ks.length) return '';
   const by=AP_L.map((_,c)=>ks.filter(i=>AP[i][0]===c));
   return '<div class="sh">Результат апеляції <span class="badge b-ok">Дані ЄДРСР</span></div><div class="group">'+AP_L.map((l,c)=>{const id=pre+"|"+c, open=S.sv===id, ix=by[c]; return ix.length?'<button class="row" data-a="sv" data-v="'+id+'"><span class="main"><span class="t" style="font-size:15px">'+l+'</span></span><span class="v">'+ix.length+'</span><span class="chev">'+(open?'⌄':'›')+'</span></button>'+(open?listBlock(id,ix,vrowAp):''):''}).join("")+'</div>'+
-   '<p class="note">Перевірено вибірково: '+what+' — '+ks.length+' вироків, щодо яких у відкритих даних є апеляційне рішення після дати вироку. Результат визначено автоматично за резолютивною частиною останніх апеляційних ухвал.</p>';
+   '<p class="note">Перевірено вибірково: '+what+' — '+ks.length+' вироків, щодо яких у відкритих даних є апеляційне рішення після дати вироку. Результат визначено автоматично за резолютивною частиною останніх апеляційних ухвал.</p>'+kasSum(pre);
 }
 function vKas(k){
   const K=D.kas[k], lk=(txt,L)=>esc(txt).replace(/\u0001(\d+)\u0002/g,(_,i)=>{const x=L[+i];return '<a href="'+x[3]+'" target="_blank" rel="noopener" style="color:var(--link);font-weight:600">'+esc(x[0])+'</a> <span style="color:var(--hint)">'+esc(x[1])+(x[2]!=="постанова"&&k!=="odv"?', '+esc(x[2]):'')+'</span>'});
@@ -691,7 +703,7 @@ function vVapp(){
   return header("Апеляція: ВАКС",S.tab!=="vapp")+'<div class="wrap"><p class="note" style="margin-top:0">Результат апеляційного перегляду вироків ВАКС першої інстанції: перше рішення Апеляційної палати по суті після дати вироку (ухвали й вироки Апеляційної палати, відкриті дані ДСА).</p>'+
    '<div class="sh">Результат апеляції <span class="badge b-ok">Дані ЄДРСР</span></div><div class="group">'+AP_L.map((_,c)=>row(c)).join("")+
    '<div class="row"><span class="main t" style="font-size:15px;color:var(--hint)">Апеляційного рішення у відкритих даних немає</span><span class="v">'+none+'</span></div></div>'+
-   '<p class="note">Результат визначено автоматично за резолютивною частиною. «Рішення немає» не означає, що вирок не оскаржували: частину рішень не опубліковано. За статтями результат показано в картці частини статті у вкладці «ВАКС».</p>'+
+   '<p class="note">Результат визначено автоматично за резолютивною частиною. «Рішення немає» не означає, що вирок не оскаржували: частину рішень не опубліковано. За статтями результат показано в картці частини статті у вкладці «ВАКС».</p>'+(G===GV?kasSum("vkas"):'')+
    '<div class="sh">У базі також</div><div class="group">'+[["Вироки Апеляційної палати ВАКС",VAKS.ap.vyr],["Постанови ВС у справах ВАКС",VAKS.ap.vs],["Окремі думки суддів ВАКС і Апеляційної палати",VAKS.ap.od]].map(r=>'<div class="row"><span class="main t" style="font-size:15px">'+r[0]+'</span><span class="v">'+r[1]+'</span></div>').join("")+
    '<button class="row" data-a="topic" data-v="postanovy-vs-u-spravakh-vaks"><span class="main"><span class="t" style="font-size:15px">Постанови ВС у справах ВАКС: де вирок скасовано або змінено</span></span><span class="chev">›</span></button><button class="row" data-a="kas" data-v="odv"><span class="main"><span class="t" style="font-size:15px">Окремі думки суддів ВАКС і Апеляційної палати: розбіжності за темами</span></span><span class="chev">›</span></button></div></div>';
 }
