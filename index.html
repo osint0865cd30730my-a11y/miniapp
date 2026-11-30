@@ -36,6 +36,9 @@ a{color:var(--link);text-decoration:none}
 .hdr h1{font-size:17px;font-weight:800;letter-spacing:-.01em;margin:0;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hdr.top h1{font-size:22px;letter-spacing:-.02em}
 .hdr .mk{width:28px;height:28px;flex:none}
+.hdr .share{flex:none;width:36px;height:36px;margin-right:-6px;border-radius:10px;display:grid;place-items:center;color:var(--link)}
+.hdr .share svg{width:22px;height:22px;fill:currentColor}
+.hdr .share:active{background:var(--sep,rgba(127,127,127,.15))}
 .back{flex:none;display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 12px 0 10px;border-radius:999px;
   background:var(--fill);border:1px solid var(--line);color:var(--text);font-size:15px;font-weight:600}
 .demo{flex:none;display:inline-block;vertical-align:middle;font-size:11px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--gold-t);background:var(--warn-bg);border:1px solid rgba(255,194,61,.32);padding:3px 8px;border-radius:999px}
@@ -311,7 +314,22 @@ const MOCK = '<span class="demo">Макет</span>';
 function posRow(p){ const d=p.d[0]||[];
   return '<button class="row" data-a="pos" data-v="'+p.i+'"><span class="main"><span class="t" style="font-size:15px">'+esc(p.h||p.t)+'</span><div class="s">'+court(p)+(d[1]?' · '+fd(d[1]):'')+(p.r.length?' · '+esc(p.r.slice(0,2).join(", ")):'')+'</div>'+((p.m||depBy(p)||refPending(p).length)?'<div class="s">'+mBadge(p)+'</div>':'')+'</span><span class="chev">›</span></button>'; }
 const MARK='<svg class="mk" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="lxg" gradientUnits="userSpaceOnUse" x1="40" y1="14" x2="66" y2="86"><stop offset="0" stop-color="#3D8BFF"/><stop offset="1" stop-color="#FFC23D"/></linearGradient></defs><g transform="translate(-1 0)"><path d="M18 28 L32 14 L44 14 L44 64 L66 64 L66 78 L58 86 L18 86 Z" fill="url(#lxg)"/><rect x="72" y="76" width="14" height="10" rx="2" fill="url(#lxg)"/></g></svg>';
-function header(title,back,mock){ return '<header class="hdr'+(back?'':' top')+'">'+(back?'<button class="back" data-a="back" aria-label="Назад">‹ Назад</button>':MARK)+'<h1>'+esc(title)+'</h1>'+(mock?'<span class="demo" title="Числа й приклади на цьому екрані умовні">Макет</span>':'')+'</header>'; }
+function header(title,back,mock){ if(back) S.title=title; return '<header class="hdr'+(back?'':' top')+'">'+(back?'<button class="back" data-a="back" aria-label="Назад">‹ Назад</button>':MARK)+'<h1>'+esc(title)+'</h1>'+(mock?'<span class="demo" title="Числа й приклади на цьому екрані умовні">Макет</span>':'')+
+  (back?'<button class="share" data-a="share" aria-label="Поділитися посиланням на цей екран" title="Посилання на цей екран"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.6 13.4a1 1 0 0 0 1.4 0l3.6-3.6a3 3 0 0 0-4.2-4.2l-1.5 1.5a1 1 0 1 0 1.4 1.4l1.5-1.5a1 1 0 0 1 1.4 1.4L10.6 12a1 1 0 0 0 0 1.4Zm2.8-2.8a1 1 0 0 0-1.4 0l-3.6 3.6a3 3 0 0 0 4.2 4.2l1.5-1.5a1 1 0 1 0-1.4-1.4l-1.5 1.5a1 1 0 0 1-1.4-1.4l3.6-3.6a1 1 0 0 0 0-1.4Z"/></svg></button>':'')+'</header>'; }
+/* ===== Посилання на конкретний екран =====
+   Стан екрана (орган, вкладка, шлях екранів, період і область) → короткий код у start_param Telegram:
+   https://t.me/lexa_praktyka_bot/praktyka?startapp=s-<base64url>. Той самий код працює і як #s-<код> у вебверсії. */
+const APP_LINK="https://t.me/lexa_praktyka_bot/praktyka";
+function b64u(str){ return btoa(unescape(encodeURIComponent(str))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); }
+function unb64u(c){ c=c.replace(/-/g,"+").replace(/_/g,"/"); while(c.length%4) c+="="; return decodeURIComponent(escape(atob(c))); }
+function shareCode(){ const st=S.stacks[S.tab]||[], path=st.slice(1).map(x=>x.p===undefined?[x.v]:[x.v,x.p]);
+  const o={i:S.inst,t:S.tab,s:path}; if(S.per!=="war") o.pe=S.per; if(S.rinst) o.ri=S.rinst; if(S.reg&&S.reg!=="*") o.r=S.reg; if(S.reg2) o.r2=S.reg2;
+  return "s-"+b64u(JSON.stringify(o)); }
+function shareLink(){ return APP_LINK+"?startapp="+shareCode(); }
+function openShared(code){ try{ const o=JSON.parse(unb64u(code.slice(2))); if(!o||!o.t||!S.stacks[o.t]) return false;
+    if(o.i) S.inst=o.i; S.tab=o.t; if(o.pe) S.per=o.pe; if(o.ri) S.rinst=o.ri; if(o.r) S.reg=o.r; if(o.r2) S.reg2=o.r2;
+    S.stacks[o.t]=[{v:"home"}].concat((o.s||[]).filter(x=>Array.isArray(x)&&typeof x[0]==="string").map(x=>x.length>1?{v:x[0],p:x[1]}:{v:x[0]}));
+    return true; }catch(_){ return false; } }
 function listHTML(list,limit){ const n=limit||60, show=list.slice(0,n);
   return (show.length?'<div class="group">'+show.map(posRow).join("")+'</div>':'')+(list.length>n?'<p class="note">Показано '+n+' із '+list.length+'. Уточніть запит, щоб звузити добірку.</p>':''); }
 function search(q){ const am=/^\s*ст\.?\s*(\d+(?:-\d+)?)\s*кк\s*$/i.exec(q); if(am) return artHit(am[1]);
@@ -913,7 +931,8 @@ function render(keep){
   const y=window.scrollY;
   if(!S.inst){ $("app").innerHTML=vInstPick(); $("tabs").innerHTML=""; window.scrollTo(0,0); return; }
   if(!tabs().some(x=>x[0]===S.tab)) S.tab="positions";
-  $("app").innerHTML=view(cur());
+  $("app").innerHTML=view(cur())+(S.shareTxt?'<div class="wrap"><div class="group"><div class="pad"><div class="s" style="margin-bottom:6px">Буфер обміну недоступний — виділіть і скопіюйте посилання:</div><p class="body" style="user-select:text;word-break:break-all">'+esc(S.shareTxt)+'</p></div></div></div>':'');
+  S.shareTxt=null;
   $("tabs").innerHTML=tabs().map(x=>'<button class="tab" data-a="tab" data-v="'+x[0]+'"'+(x[0]===S.tab?' aria-current="page"':'')+'><svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+x[2]+'"/></svg>'+x[1]+'</button>').join("");
   const top=cur(), ry=keep?y:(top.y||0); if(!keep) delete top.y;
   window.scrollTo(0, ry);
@@ -969,6 +988,11 @@ document.addEventListener("click",e=>{
   else if(a==="motion"){ const txt=forMotion(P(v)), done=()=>toast("Скопійовано. Текст позиції — з Бази правових позицій ВС: перед поданням звірте з рішенням.");
     const manual=()=>{ S.motion={i:+v,t:txt}; render(true); };
     try{ navigator.clipboard.writeText(txt).then(done,manual); }catch(_){ manual(); } }
+  else if(a==="share"){ const link=shareLink(), title=(S.title||"LEX_K").trim(), txt=title+" — LEX_K\n"+link;
+    const tg=window.Telegram&&window.Telegram.WebApp, inTg=tg&&tg.platform&&tg.platform!=="unknown";
+    const copied=()=>toast("Посилання на цей екран скопійовано"), manual=()=>{ S.shareTxt=link; render(true); };
+    if(inTg&&tg.openTelegramLink){ try{ tg.openTelegramLink("https://t.me/share/url?url="+encodeURIComponent(link)+"&text="+encodeURIComponent(title+" — LEX_K")); return; }catch(_){} }
+    try{ navigator.clipboard.writeText(txt).then(copied,manual); }catch(_){ manual(); } }
   else if(a==="copy"){ const txt=cite(P(v)), done=()=>toast("Скопійовано: "+txt);
     try{ navigator.clipboard.writeText(txt).then(done,()=>toast(txt)); }catch(_){ toast(txt); } }
   else if(a==="runcheck"){ const txt=$("doc").value; S.docText=txt;
@@ -1014,7 +1038,9 @@ render();
   const tg=window.Telegram&&window.Telegram.WebApp;
   const sp=(tg&&tg.initDataUnsafe&&tg.initDataUnsafe.start_param)||"";
   const m=/^pos-(\d+)$/.exec(sp)||/^pos-(\d+)$/.exec(location.hash.slice(1));
-  if(m&&P(m[1])){ if(!S.inst) S.inst="all"; S.tab="positions"; S.posD="all"; S.stacks.positions=[{v:"home"}]; push("pos",m[1]); }
+  if(m&&P(m[1])){ if(!S.inst) S.inst="all"; S.tab="positions"; S.posD="all"; S.stacks.positions=[{v:"home"}]; push("pos",m[1]); return; }
+  const sc=/^s-[A-Za-z0-9_-]+$/.test(sp)?sp:(/^s-[A-Za-z0-9_-]+$/.test(location.hash.slice(1))?location.hash.slice(1):"");
+  if(sc&&openShared(sc)){ try{ render(); }catch(_){ S.stacks[S.tab]=[{v:"home"}]; render(); } }
 })();
 
 
