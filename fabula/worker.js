@@ -59,7 +59,7 @@ async function hmac(env, s) {
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 20);
 }
 
-// Адреса картки для прев'ю: у приватному режимі — через цей воркер із підписом, інакше — поряд із QUEUE_URL.
+// Адреса картки (стара схема прев'ю; лишено для /c/ і сумісності).
 async function cardUrl(env, card) {
   if (!privateMode(env)) return new URL(card, env.QUEUE_URL).href;
   const origin = ORIGIN || (await env.STATE.get('origin')) || '';
@@ -75,15 +75,54 @@ const getState = (env, id) => env.STATE.get('p:' + id); // null | draft | sent |
 const setState = (env, id, v) => env.STATE.put('p:' + id, v);
 const postText = async (env, post) => (await env.STATE.get('t:' + post.id)) || post.text;
 
-async function withPreview(env, post, text) {
-  const body = { text, parse_mode: 'HTML' };
-  if (post.card) {
-    // Картка над текстом як велике прев'ю: так текст може бути до 4096 знаків.
-    body.link_preview_options = { url: await cardUrl(env, post.card), prefer_large_media: true, show_above_text: true };
+// Довжина тексту так, як її рахує Telegram (без HTML-тегів).
+const plainLen = (html) => html.replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt|quot|#39);/g, '_').length;
+
+// Картка як справжнє фото, а не прев'ю посилання: у каналі не видно жодної адреси.
+// Файл надсилаємо байтами; після першого надсилання беремо file_id з KV.
+async function cardPhoto(env, card) {
+  const cached = await env.STATE.get('f:' + card);
+  if (cached) return { id: cached };
+  const r = privateMode(env) ? await repoFile(env, card) : await fetch(new URL(card, env.QUEUE_URL).href, { cf: { cacheTtl: 0 } });
+  if (!r.ok) return null;
+  return { blob: await r.blob(), name: card.split('/').pop() };
+}
+
+async function sendPhoto(env, chat_id, card, caption, reply_markup) {
+  const ph = await cardPhoto(env, card);
+  if (!ph) return { ok: false, description: 'картку не знайдено: ' + card };
+  let r;
+  if (ph.id) {
+    const body = { chat_id, photo: ph.id };
+    if (caption) Object.assign(body, { caption, parse_mode: 'HTML' });
+    if (reply_markup) body.reply_markup = reply_markup;
+    r = await tg(env, 'sendPhoto', body);
   } else {
-    body.link_preview_options = { is_disabled: true };
+    const fd = new FormData();
+    fd.append('chat_id', String(chat_id));
+    fd.append('photo', ph.blob, ph.name);
+    if (caption) { fd.append('caption', caption); fd.append('parse_mode', 'HTML'); }
+    if (reply_markup) fd.append('reply_markup', JSON.stringify(reply_markup));
+    r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendPhoto`, { method: 'POST', body: fd }).then((x) => x.json());
   }
-  return body;
+  if (r.ok && !ph.id && r.result.photo) await env.STATE.put('f:' + card, r.result.photo[r.result.photo.length - 1].file_id);
+  return r;
+}
+
+// Пост: фото з підписом, якщо текст уміщається в підпис (1024), інакше фото і текст окремим повідомленням.
+// Повертає результат повідомлення з кнопками (його id потрібен для чернеток і закріплення).
+async function sendPost(env, chat_id, post, text, reply_markup) {
+  const plain = { chat_id, text, parse_mode: 'HTML', link_preview_options: { is_disabled: true } };
+  if (reply_markup) plain.reply_markup = reply_markup;
+  if (!post.card) return tg(env, 'sendMessage', plain);
+  if (plainLen(text) <= 1024) {
+    const r = await sendPhoto(env, chat_id, post.card, text, reply_markup);
+    if (r.ok) return r;
+  } else {
+    const p = await sendPhoto(env, chat_id, post.card);
+    if (!p.ok && String(chat_id) === String(env.OWNER_ID)) await tg(env, 'sendMessage', { chat_id, text: 'Картку не вдалося надіслати: ' + (p.description || '') });
+  }
+  return tg(env, 'sendMessage', plain);
 }
 
 const urlRows = (post) => (post.buttons || []).map((b) => [{ text: b.text, url: b.url }]);
@@ -97,12 +136,9 @@ const editRow = (id) => [{ text: '✏️ Редагувати текст', callb
 async function sendDraft(env, post, note = '') {
   const head = `🗂 <b>Чернетка Fabula</b> · ${esc(post.rubric || '')} · ${post.date || 'резерв'}${note ? '\n' + esc(note) : ''}`;
   const text = await postText(env, post);
-  const full = head + '\n\n' + text;
-  if (full.length > 4096) await tg(env, 'sendMessage', { chat_id: env.OWNER_ID, text: head, parse_mode: 'HTML' });
-  const body = await withPreview(env, post, full.length > 4096 ? text : full);
-  body.chat_id = env.OWNER_ID;
-  body.reply_markup = { inline_keyboard: [actionRow(post.id), editRow(post.id), ...urlRows(post)] };
-  const r = await tg(env, 'sendMessage', body);
+  // Заголовок чернетки — окремим повідомленням: так чернетка виглядає точно як пост у каналі.
+  await tg(env, 'sendMessage', { chat_id: env.OWNER_ID, text: head, parse_mode: 'HTML' });
+  const r = await sendPost(env, env.OWNER_ID, post, text, { inline_keyboard: [actionRow(post.id), editRow(post.id), ...urlRows(post)] });
   if (r.ok) {
     await env.STATE.put('d:' + r.result.message_id, post.id, { expirationTtl: 60 * 60 * 24 * 21 });
     await setState(env, post.id, 'draft');
@@ -118,11 +154,8 @@ async function sendDraft(env, post, note = '') {
 }
 
 async function publish(env, post) {
-  const body = await withPreview(env, post, await postText(env, post));
-  body.chat_id = env.CHANNEL;
   const rows = urlRows(post);
-  if (rows.length) body.reply_markup = { inline_keyboard: rows };
-  const r = await tg(env, 'sendMessage', body);
+  const r = await sendPost(env, env.CHANNEL, post, await postText(env, post), rows.length ? { inline_keyboard: rows } : null);
   if (!r.ok) return r;
   if (post.poll) {
     await tg(env, 'sendPoll', {
