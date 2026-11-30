@@ -734,8 +734,11 @@ function render(keep){
   const y=window.scrollY;
   if(!S.inst){ $("app").innerHTML=vInstPick(); $("tabs").innerHTML=""; window.scrollTo(0,0); return; }
   if(!tabs().some(x=>x[0]===S.tab)) S.tab="positions";
-  $("app").innerHTML=view(cur())+(S.shareTxt?'<div class="wrap"><div class="group"><div class="pad"><div class="s" style="margin-bottom:6px">Буфер обміну недоступний — виділіть і скопіюйте посилання:</div><p class="body" style="user-select:text;word-break:break-all">'+esc(S.shareTxt)+'</p></div></div></div>':'');
-  S.shareTxt=null;
+  const vh=view(cur()), sp=S.sharePanel&&cur().v!=="home"?'<div class="wrap" style="padding-bottom:0"><div class="group"><div class="pad"><div class="s" style="margin-bottom:6px">Посилання саме на цей екран («'+esc(S.title||"")+'»):</div>'+
+    '<p class="body" style="user-select:text;-webkit-user-select:text;word-break:break-all;font-size:13px;margin:0 0 10px">'+esc(shareLink())+'</p>'+
+    '<div class="btns" style="margin:0"><button class="btn" data-a="sharesend">Надіслати в чат</button><button class="btn ghost" data-a="sharecopy">Копіювати</button></div></div></div></div>':'';
+  S.sharePanel=!!sp;
+  $("app").innerHTML=sp?vh.replace('</header>','</header>'+sp):vh;
   $("tabs").innerHTML=tabs().map(x=>'<button class="tab" data-a="tab" data-v="'+x[0]+'"'+(x[0]===S.tab?' aria-current="page"':'')+'><svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+x[2]+'"/></svg>'+x[1]+'</button>').join("");
   const top=cur(), ry=keep?y:(top.y||0); if(!keep) delete top.y;
   window.scrollTo(0, ry);
@@ -746,8 +749,8 @@ function render(keep){
 function saveScroll(){ const st=S.stacks[S.tab]; if(!st||!st.length) return; const d=st.length-1;
   if(document.body.classList.contains("desk")){ const L=$("plist"), D=$("pdet")||$("psolo"); if(D) st[d].y=D.scrollTop; if(L&&d>0) st[d-1].y=L.scrollTop; }
   else st[d].y=window.scrollY; }
-function goBack(){ const st=S.stacks[S.tab]; if(st&&st.length>1){ st.pop(); S.cls=null; render(); return true; } return false; }
-function push(v,p){ if(!document.body.classList.contains("desk")) saveScroll(); S.stacks[S.tab].push({v,p}); S.cls=null; render(); }
+function goBack(){ const st=S.stacks[S.tab]; if(st&&st.length>1){ st.pop(); S.cls=null; S.sharePanel=false; render(); return true; } return false; }
+function push(v,p){ if(!document.body.classList.contains("desk")) saveScroll(); S.stacks[S.tab].push({v,p}); S.cls=null; S.sharePanel=false; render(); }
 let toastT; function toast(m){ const t=$("toast"); t.textContent=m; t.hidden=false; clearTimeout(toastT); toastT=setTimeout(()=>t.hidden=true,2600); }
 
 document.addEventListener("click",e=>{
@@ -791,11 +794,12 @@ document.addEventListener("click",e=>{
   else if(a==="motion"){ const txt=forMotion(P(v)), done=()=>toast("Скопійовано. Текст позиції — з Бази правових позицій ВС: перед поданням звірте з рішенням.");
     const manual=()=>{ S.motion={i:+v,t:txt}; render(true); };
     try{ navigator.clipboard.writeText(txt).then(done,manual); }catch(_){ manual(); } }
-  else if(a==="share"){ const link=shareLink(), title=(S.title||"LEX_K").trim(), txt=title+" — LEX_K\n"+link;
-    const tg=window.Telegram&&window.Telegram.WebApp, inTg=tg&&tg.platform&&tg.platform!=="unknown";
-    const copied=()=>toast("Посилання на цей екран скопійовано"), manual=()=>{ S.shareTxt=link; render(true); };
-    if(inTg&&tg.openTelegramLink){ try{ tg.openTelegramLink("https://t.me/share/url?url="+encodeURIComponent(link)+"&text="+encodeURIComponent(title+" — LEX_K")); return; }catch(_){} }
-    try{ navigator.clipboard.writeText(txt).then(copied,manual); }catch(_){ manual(); } }
+  else if(a==="share"){ S.sharePanel=!S.sharePanel; render(true); }
+  else if(a==="sharecopy"){ const link=shareLink();
+    try{ navigator.clipboard.writeText(link).then(()=>toast("Посилання скопійовано"),()=>toast("Не вдалося скопіювати — виділіть посилання вручну")); }catch(_){ toast("Не вдалося скопіювати — виділіть посилання вручну"); } }
+  else if(a==="sharesend"){ const link=shareLink(), title=(S.title||"LEX_K").trim(), u="https://t.me/share/url?url="+encodeURIComponent(link)+"&text="+encodeURIComponent(title+" — LEX_K");
+    const tg=window.Telegram&&window.Telegram.WebApp;
+    try{ if(tg&&tg.platform&&tg.platform!=="unknown"&&tg.openTelegramLink) tg.openTelegramLink(u); else window.open(u,"_blank","noopener"); }catch(_){ toast("Не вдалося відкрити — скопіюйте посилання"); } }
   else if(a==="copy"){ const txt=cite(P(v)), done=()=>toast("Скопійовано: "+txt);
     try{ navigator.clipboard.writeText(txt).then(done,()=>toast(txt)); }catch(_){ toast(txt); } }
   else if(a==="runcheck"){ const txt=$("doc").value; S.docText=txt;
