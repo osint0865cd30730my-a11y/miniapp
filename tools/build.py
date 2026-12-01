@@ -10,8 +10,8 @@
     data.json            — усе, що вбудовується в <script id="data"> (дає конвеєр бази знань)
     data/referrals.json  — передачі кримінальних справ на ОП ККС / ВП ВС; ведеться в репозиторії,
                            при збиранні додається до даних як поле ref
-    data/positions.json  — позиції ККС з оглядів практики ВС, яких немає в базі правових позицій ВС;
-                           ведеться в репозиторії, при збиранні додається до p (з полем src)
+    data/positions.json  — позиції, яких немає в data.json: пропущені конвеєром позиції бази ВС (lpd: true)
+                           і висновки з оглядів ККС (поле src); ведеться в репозиторії, додається до p
 
 Команди (запускати з кореня репозиторію):
     python3 tools/build.py
@@ -62,7 +62,8 @@ def ref_articles(issue: str, extra: list) -> list:
 
 
 def add_positions(d: dict) -> None:
-    """data/positions.json → p: позиції з оглядів ККС. Пропускає ті, чиє рішення (id ЄДРСР) уже є в базі."""
+    """data/positions.json → p. lpd: true — позиції бази ВС, яких не взяв конвеєр (пропускаються, коли номер є в data.json);
+    решта — висновки з оглядів ККС (поле src; пропускаються, коли їхнє рішення, id ЄДРСР, уже є в базі)."""
     f = ROOT / "data" / "positions.json"
     if not f.exists():
         return
@@ -71,10 +72,14 @@ def add_positions(d: dict) -> None:
     ids = {p["i"] for p in d["p"]}
     topics = {t["s"]: t for t in d.get("t") or []}
     for it in x["items"]:
-        if any(r[3] in have for r in it["d"]) or it["i"] in ids:
+        if it["i"] in ids:
             continue
-        p = {k: v for k, v in it.items() if k != "sec"}
-        p["src"] = x["src"] + (f", розділ {it['sec']}" if it.get("sec") else "")
+        p = {k: v for k, v in it.items() if k not in ("sec", "lpd")}
+        if not it.get("lpd"):
+            # висновок з огляду ККС: пропускаємо, якщо його рішення вже є в базі
+            if any(r[3] in have for r in it["d"]):
+                continue
+            p["src"] = x["src"] + (f", розділ {it['sec']}" if it.get("sec") else "")
         d["p"].append(p)
         for s in p.get("o") or []:
             if s in topics:
