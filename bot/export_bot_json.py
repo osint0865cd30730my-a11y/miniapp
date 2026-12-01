@@ -96,7 +96,9 @@ def export(index_path, out_path=None) -> Path:
     out_path = Path(out_path) if out_path else index_path.with_name("bot.json")
     data = load_data(index_path)
     # o — карта бази «справа → позиції, пов'язані з відступом від висновку в ній» (для перевірки посилань у боті)
-    payload = {"v": 1, "e": data.get("e"), "p": [compact(p) for p in data["p"]], "o": data.get("o") or {},
+    # позиції з полем src (data/positions.json, огляди ККС) боту не передаємо: бот підписує позиції
+    # як номери бази правових позицій ВС («Позиція № … у базі правових позицій ВС»)
+    payload = {"v": 1, "e": data.get("e"), "p": [compact(p) for p in data["p"] if not p.get("src")], "o": data.get("o") or {},
                # ref — передачі на ОП ККС / ВП ВС (для попереджень у перевірці посилань)
                "ref": data.get("ref") or [],
                # f — заготовки «Цифри дня» для каналу (підрахунок з розділів «Покарання»)

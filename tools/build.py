@@ -10,6 +10,8 @@
     data.json            — усе, що вбудовується в <script id="data"> (дає конвеєр бази знань)
     data/referrals.json  — передачі кримінальних справ на ОП ККС / ВП ВС; ведеться в репозиторії,
                            при збиранні додається до даних як поле ref
+    data/positions.json  — позиції ККС з оглядів практики ВС, яких немає в базі правових позицій ВС;
+                           ведеться в репозиторії, при збиранні додається до p (з полем src)
 
 Команди (запускати з кореня репозиторію):
     python3 tools/build.py
@@ -59,19 +61,40 @@ def ref_articles(issue: str, extra: list) -> list:
     return sorted(set(out))
 
 
+def add_positions(d: dict) -> None:
+    """data/positions.json → p: позиції з оглядів ККС. Пропускає ті, чиє рішення (id ЄДРСР) уже є в базі."""
+    f = ROOT / "data" / "positions.json"
+    if not f.exists():
+        return
+    x = json.loads(read(f))
+    have = {r[3] for p in d["p"] for r in (p.get("d") or []) if len(r) > 3 and r[3]}
+    ids = {p["i"] for p in d["p"]}
+    topics = {t["s"]: t for t in d.get("t") or []}
+    for it in x["items"]:
+        if any(r[3] in have for r in it["d"]) or it["i"] in ids:
+            continue
+        p = {k: v for k, v in it.items() if k != "sec"}
+        p["src"] = x["src"] + (f", розділ {it['sec']}" if it.get("sec") else "")
+        d["p"].append(p)
+        for s in p.get("o") or []:
+            if s in topics:
+                topics[s]["n"] = topics[s].get("n", 0) + 1
+
+
 def with_extras(data: str) -> str:
-    """Додає до даних те, що ведеться в репозиторії: передачі на ОП/ВП (data/referrals.json → ref)."""
-    ref = ROOT / "data" / "referrals.json"
-    if not ref.exists():
-        return data
+    """Додає до даних те, що ведеться в репозиторії: передачі на ОП/ВП (data/referrals.json → ref)
+    і позиції з оглядів ККС (data/positions.json → p)."""
     d = json.loads(data)
-    r = json.loads(read(ref))
-    items = []
-    for it in r["items"]:
-        it = dict(it)
-        it["a"] = ref_articles(it.get("issue", ""), it.pop("art", []))
-        items.append(it)
-    d["ref"], d["refUpdated"] = items, r.get("updated", "")
+    add_positions(d)
+    ref = ROOT / "data" / "referrals.json"
+    if ref.exists():
+        r = json.loads(read(ref))
+        items = []
+        for it in r["items"]:
+            it = dict(it)
+            it["a"] = ref_articles(it.get("issue", ""), it.pop("art", []))
+            items.append(it)
+        d["ref"], d["refUpdated"] = items, r.get("updated", "")
     return json.dumps(d, ensure_ascii=False, separators=(",", ":"))
 
 

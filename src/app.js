@@ -254,7 +254,7 @@ function forMotion(p){
   q=q.replace(/[.\s]+$/,"");
   return who+" "+kind+(d[1]?" від "+fd(d[1]):"")+(d[2]?" у справі № "+d[2]:"")+(p.c==="ВП"?" сформулювала":" сформулював")+" правовий висновок: «"+q+"»"+(d[3]?" (https://reyestr.court.gov.ua/Review/"+d[3]+")":"")+".";
 }
-function cite(p){ const d=p.d[0]||[]; return (d[0]||"Постанова").toLowerCase()+" "+court(p)+(d[1]?" від "+fd(d[1]):"")+(d[2]?" у справі № "+d[2]:"")+" (ПП "+p.i+")"; }
+function cite(p){ const d=p.d[0]||[]; return (d[0]||"Постанова").toLowerCase()+" "+court(p)+(d[1]?" від "+fd(d[1]):"")+(d[2]?" у справі № "+d[2]:"")+(p.src?"":" (ПП "+p.i+")"); }
 // «Як ККС застосовує позицію»: посилання пізніших постанов ККС і ВП на справу позиції (kks-cites.txt, tools/kks_cites.py),
 // підвантажується при першому відкритті картки позиції. KKC: справа (без «-к») → {n, first, last, docs:[[id,дата,тип]], dep:[[id,дата]]}
 let KKC=null, KKC_CUT="", KKC_ERR=false, KKC_LOADING=false;
@@ -280,7 +280,8 @@ function citeBlock(p){
 }
 function vPos(id){
   const p=P(id), long=p.x.length>700, open=S.full[p.i]||!long;
-  let h=header("Позиція № "+p.i,true)+'<div class="wrap">';
+  let h=header(p.src?"З огляду ККС":"Позиція № "+p.i,true)+'<div class="wrap">';
+  if(p.src) h+='<div class="alert a-info"><b>Позиції немає в базі правових позицій ВС</b>Висновок узято з видання: '+esc(p.src)+'. Перш ніж посилатися, звірте з повним текстом постанови в ЄДРСР.</div>';
   refsFor(p).forEach(r=>{ const ed='<a class="badge b-info" href="https://reyestr.court.gov.ua/Review/'+r.id+'" target="_blank" rel="noopener">Ухвала про передачу ↗</a>';
     if(!r.dec) h+='<div class="alert a-warn"><b>Питання передано на розгляд: '+esc(refTo(r))+'</b>'+esc(r.issue)+'. Ухвалою від '+fd(r.date)+(r.case?' у справі № '+esc(r.case):'')+' висновок цієї позиції названо серед тих, від яких пропонують відступити. Рішення ще немає (за даними LEX_K станом на '+CUT+').<div style="margin-top:8px">'+ed+'</div></div>';
     else h+='<div class="alert a-info"><b>Питання розглянула '+(r.to==="ВП ВС"?"Велика Палата ВС":r.to==="ОП ККС"?"об’єднана палата ККС":"судова палата ККС")+'</b>'+esc(r.issue)+'. Справу передавали ухвалою від '+fd(r.date)+'; висновок цієї позиції в ній згадано. Звірте, чи він досі чинний.<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:8px">'+(r.dec.p?'<button class="badge b-ok" data-a="pos" data-v="'+r.dec.p.i+'">Позиція № '+r.dec.p.i+' ('+fd(pdate(r.dec.p))+') ›</button>':r.dec.d.edrsr?'<a class="badge b-ok" href="https://reyestr.court.gov.ua/Review/'+r.dec.d.edrsr+'" target="_blank" rel="noopener">Постанова від '+fd(r.dec.d.date)+' ↗</a>':'')+ed+'</div></div>'; });
@@ -295,7 +296,7 @@ function vPos(id){
    '<div class="row"><span class="main t" style="font-size:15px">Суд</span><span class="v">'+court(p)+'</span></div>'+(p.a?'<div class="row"><span class="main t" style="font-size:15px">Додано до бази ВС</span><span class="v">'+fd(p.a)+'</span></div>':'')+'</div>'+
    (p.r.length?'<div class="chips">'+p.r.map(a=>'<button class="chip" data-a="byart" data-v="'+a+'">'+a+'</button>').join("")+'</div>':'')+
    '<div class="btns"><button class="btn'+(S.follow[p.i]?" ghost":"")+'" data-a="follow" data-v="'+p.i+'">'+(S.follow[p.i]?"Стежу":"Стежити")+'</button><button class="btn ghost" data-a="copy" data-v="'+p.i+'">Копіювати посилання</button></div>'+
-   '<div class="group"><button class="row" data-a="motion" data-v="'+p.i+'"><span class="main"><span class="t" style="font-size:15px">Скопіювати для клопотання</span><div class="s">Абзац із судом, датою, справою, текстом позиції в лапках і посиланням на ЄДРСР</div></span><span class="chev">⧉</span></button>'+tgRow("pp_"+p.i,"Сповіщення в Telegram","Бот повідомить, якщо в базі з’явиться позначка про відступ чи зміну цієї позиції")+'</div>'+
+   '<div class="group"><button class="row" data-a="motion" data-v="'+p.i+'"><span class="main"><span class="t" style="font-size:15px">Скопіювати для клопотання</span><div class="s">Абзац із судом, датою, справою, текстом позиції в лапках і посиланням на ЄДРСР</div></span><span class="chev">⧉</span></button>'+(p.src?'':tgRow("pp_"+p.i,"Сповіщення в Telegram","Бот повідомить, якщо в базі з’явиться позначка про відступ чи зміну цієї позиції"))+'</div>'+
    (S.motion&&S.motion.i===p.i?'<div class="group"><div class="pad"><div class="s" style="margin-bottom:6px">Буфер обміну недоступний — виділіть і скопіюйте вручну:</div><p class="body" style="user-select:text">'+esc(S.motion.t)+'</p></div></div>':'')+
    citeBlock(p)+applyBlock(p);
   return h+'</div>';
@@ -806,7 +807,7 @@ document.addEventListener("click",e=>{
   else if(a==="sim"){ push("sim",v); }
   else if(a==="simf"){ S.sim=S.sim||{}; S.sim[v]=((S.sim[v]||0)+1)%3; S.pg={}; render(true); }
   else if(a==="simfresh"){ S.simFresh=!S.simFresh; S.pg={}; render(true); }
-  else if(a==="motion"){ const txt=forMotion(P(v)), done=()=>toast("Скопійовано. Текст позиції — з Бази правових позицій ВС: перед поданням звірте з рішенням.");
+  else if(a==="motion"){ const txt=forMotion(P(v)), done=()=>toast(P(v).src?"Скопійовано. Текст — з огляду практики ККС ВС: перед поданням звірте з рішенням.":"Скопійовано. Текст позиції — з Бази правових позицій ВС: перед поданням звірте з рішенням.");
     const manual=()=>{ S.motion={i:+v,t:txt}; render(true); };
     try{ navigator.clipboard.writeText(txt).then(done,manual); }catch(_){ manual(); } }
   else if(a==="share"){ S.sharePanel=!S.sharePanel; render(true); }
