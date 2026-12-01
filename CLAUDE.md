@@ -25,7 +25,7 @@
    `python3 tools/build.py --data-from шлях/до/зібраного.html`
    Скрипт бере звідти **лише дані**, а код лишає з `src/`. Якщо код у тій копії інший, скрипт зупиниться й покаже різницю в `dist/code-diff.txt`: перенесіть потрібне в `src/` і запустіть ще раз. `--force` — лише коли свідомо відкидаєте код тієї копії.
 4. **Перевірка**: `python3 tools/build.py --check` має сказати, що `index.html` зібрано з `src/` і `data.json`.
-5. **Викласти**: коміт `src/`, `data.json`, `data/`, `index.html`, `bot.json`, `cards/` у `main` (GitHub Pages оновиться за 1–2 хв). Потім **той самий результат** опублікувати в артефакт LEX_K: `dist/lexk-artifact.html` → Artifact publish з `url` артефакту «LEX_K Судова практика» — **лише https://claude.ai/artifact/Q8fm7m3oaWjfBQaV6JkG5h**, разом із супровідними `kks-index.txt` і `kks-cites.txt` (`files`). Інший артефакт LEX_K (claude.ai/code/artifact/0f6d4e7b-…) більше не оновлюється. Артефакт і Telegram завжди мають показувати одну версію.
+5. **Викласти**: коміт `src/`, `data.json`, `data/`, `index.html`, `bot.json`, `cards/` у `main` (GitHub Pages оновиться за 1–2 хв). Потім **той самий результат** опублікувати в артефакт LEX_K: `dist/lexk-artifact.html` → Artifact publish з `url` артефакту «LEX_K Судова практика» — **лише https://claude.ai/artifact/Q8fm7m3oaWjfBQaV6JkG5h**, разом із супровідними `kks-index.txt` і `kks-cites.txt` (`files`). Другий артефакт LEX_K (0f6d4e7b-…) видалено 01.12.2026. Артефакт і Telegram завжди мають показувати одну версію.
 6. Код бота — `bot/worker.js`; після зміни його треба вставити у воркер `lexa-bot` на Cloudflare і натиснути Deploy (робить власник).
 
 ## Передачі на ОП і ВП (`data/referrals.json`)
