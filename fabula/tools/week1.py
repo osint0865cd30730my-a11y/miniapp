@@ -1,3 +1,4 @@
+import re
 # Перший тиждень Fabula: тексти постів і дані карток → queue.json
 import json, pathlib
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -160,6 +161,13 @@ add(id='2026-12-06-istoriia-riazan', date='2026-12-06', rubric='Історія',
 #історія #спецслужби""")
 
 for p in posts: assert len(p['text']) <= 4096, (p['id'], len(p['text']))
+# Будні (пн–пт) і резерв — до 1024 знаків без тегів, щоб картка й текст ішли одним постом (підпис до фото).
+# Сб «Людський фактор» і нд-лонгрід можуть бути довшими: тоді бот шле картку, а під нею текст.
+import datetime
+def _plain(t): return len(re.sub(r'<[^>]+>', '', t))
+for p in posts:
+    if p.get('pin') or (p.get('date') and datetime.date.fromisoformat(p['date']).weekday() >= 5): continue
+    if _plain(p['text']) > 1024: print(f"УВАГА: {p.get('date') or 'резерв'} {p['rubric']} — {_plain(p['text'])} знаків, піде двома повідомленнями (ліміт підпису 1024)")
 json.dump({'v': 1, 'posts': [{k: v for k, v in p.items() if k != 'cardd'} for p in posts]}, open(ROOT / 'queue.json', 'w'), ensure_ascii=False, indent=1)
 json.dump({p['card'].split('/')[-1]: p['cardd'] for p in posts}, open(ROOT / 'tools/cards.json', 'w'), ensure_ascii=False, indent=1)
 print('\n'.join(f"{p.get('date','pin')} {p['rubric']}: {len(p['text'])}" for p in posts))
