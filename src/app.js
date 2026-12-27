@@ -562,7 +562,7 @@ function vCombo(p){
   return h+'</div>';
 }
 /* ===== Повнота доказування: обставини складу → чим їх закривали суди → де суд не побачив доказу =====
-   Карти — data/povnota.json (складено читанням вироків, збирання додає їх у D.pov): maps — k, a (стаття), t, in, f, r: [{t, y, n, o}],
+   Карти — data/povnota.json (складено читанням вироків, збирання додає їх у D.pov): maps — k, o (орган, ключ PZ_O), a (стаття), t, in, f, r: [{t, y, n, o}],
    c — справа → id ЄДРСР, s — доля виправдання в апеляції. Оцінку ставить користувач; відсотка шансів свідомо немає.
    Стан — у параметрі екрана: "карта|цифри станів обставин" (0 не оцінено, 1 закрито, 2 слабко, 3 не закрито, 4 не потрібно). */
 const POV=D.pov||null;
@@ -573,19 +573,22 @@ const povCases = t => esc(t).replace(/№ (\d+\/\d+\/\d+(?:-к)?)/g,(x,c)=>POV.c
 const povFate = t => [...new Set([...t.matchAll(/№ (\d+\/\d+\/\d+(?:-к)?)/g)].map(x=>x[1]).filter(c=>POV.s[c]))].map((c,_,a)=>(a.length>1?"№ "+c+": ":"")+POV.s[c]).join("; ");
 const povBtn = (m,full) => '<button class="row" data-a="pov" data-v="'+m.k+'|"><span class="main"><span class="t">'+(full?'Повнота доказування: ':'')+esc(full?m.t[0].toLowerCase()+m.t.slice(1):m.t)+'</span><div class="s">Ст. '+m.a+' КК · обставин: '+m.r.length+'</div></span><span class="chev">›</span></button>';
 // вхід: з головного екрана «Покарання» — до переліку карт, зі сторінки статті — одразу до її карт
-function povRow(a){ if(!POV||G!==GS||S.per==="pre") return ''; const ms=a?POV.maps.filter(m=>m.a===a):[];
-  if(a) return ms.length?'<div class="group">'+ms.map(m=>povBtn(m,true)).join("")+'</div>':'';
-  return '<div class="group"><button class="row" data-a="go" data-v="povs"><span class="main"><span class="t">Повнота доказування</span><div class="s">Що треба довести, чим це закривали суди і де доказів не вистачило</div></span><span class="chev">›</span></button></div>'; }
+const povOrg = o => POV?POV.maps.filter(m=>m.o===o):[];
+function povRow(a){ const o=pzOrg(), ms=povOrg(o).filter(m=>!a||m.a===a); if(!ms.length) return '';
+  if(a) return '<div class="group">'+ms.map(m=>povBtn(m,true)).join("")+'</div>';
+  return '<div class="group"><button class="row" data-a="povl" data-v="'+o+'"><span class="main"><span class="t">Повнота доказування</span><div class="s">Що треба довести, чим це закривали суди і де доказів не вистачило</div></span><span class="chev">›</span></button></div>'; }
 const povNote = () => '<p class="note">Карти складено читанням мотивів окремих вироків. Це приклади, а не статистика, тому шансів на вирок тут немає. Зміст, належність і допустимість своїх доказів оцінюєте Ви. Перед цитуванням звіряйте з текстом рішення. Джерело: '+esc(POV.src)+', зріз '+esc(POV.cut)+'.</p>';
-function vPovs(){
+function vPovs(p){
+  const o=PZ_O[p]?p:"sbu";
   let h=header("Повнота доказування",true)+'<div class="wrap">'; if(!POV) return h+'</div>';
-  h+='<p class="note" style="margin-top:0">Оберіть склад злочину. Для кожної обставини побачите, якими доказами її закривали суди і де суд доказу не побачив, та зможете оцінити свою справу.</p><div class="group">'+POV.maps.map(m=>povBtn(m)).join("")+'</div>';
+  if(S.inst==="all") h+='<div class="chips" style="margin:0 0 10px">'+Object.keys(PZ_O).filter(x=>povOrg(x).length).map(x=>'<button class="chip" aria-pressed="'+(x===o)+'" data-a="povl0" data-v="'+x+'">'+PZ_O[x].t+'</button>').join("")+'</div>';
+  h+='<p class="note" style="margin-top:0">'+(S.inst==="all"?'':PZ_O[o].t+'. ')+'Оберіть склад злочину. Для кожної обставини побачите, якими доказами її закривали суди і де суд доказу не побачив, та зможете оцінити свою справу.</p><div class="group">'+povOrg(o).map(m=>povBtn(m)).join("")+'</div>';
   return h+povNote()+'</div>';
 }
 function vPov(p){
-  const {m,st}=povParse(p); if(!m) return vPovs();
+  const {m,st}=povParse(p); if(!m) return vPovs("sbu");
   const n=x=>st.filter(y=>y===x).length, need=st.length-n(4), open=S.povOpen;
-  let h=header("Докази: ст. "+m.a,true)+'<div class="wrap"><p class="note" style="margin-top:0"><b>'+esc(m.t)+'.</b> '+esc(m.in)+'</p>';
+  let h=header("Ст. "+m.a+" КК",true)+'<div class="wrap"><p class="note" style="margin-top:0"><b>'+esc(m.t)+'.</b> '+esc(m.in)+'</p>';
   const rated=st.some(x=>x), bar=[["c1",n(1)],["c5",n(2)],["c4",n(3)]];
   h+='<div class="group" aria-live="polite"><div class="pad"><div style="font-size:17px;font-weight:800">'+(rated?'Закрито '+n(1)+' з '+need:'Оцініть свою справу')+'</div><div class="stack" style="margin-top:8px">'+bar.map(([c,x])=>x?'<i class="'+c+'" style="width:'+(x/need*100)+'%"></i>':'').join("")+'</div>'+
     '<div class="s note" style="margin:8px 0 0">'+(rated?['Слабко: '+n(2),'не закрито: '+n(3),'не оцінено: '+n(0)].join(' · '):'Відкрийте обставину, порівняйте свої докази з прикладами і поставте позначку.')+'</div></div></div>';
@@ -596,7 +599,7 @@ function vPov(p){
         '<div style="font-size:13px;font-weight:800;color:var(--sect);margin:14px 0 6px">У Вашій справі</div><div class="chips" style="flex-wrap:wrap;padding:0">'+[1,2,3].concat(r.o?[4]:[]).map(x=>'<button class="chip" data-a="povs" data-v="'+i+'|'+x+'" aria-pressed="'+(s===x)+'">'+POV_ST[x][0]+'</button>').join("")+'</div></div>':''); }).join("")+'</div>'+
     '<p class="note" style="margin-top:6px">«Закрито»: є доказ того виду, який суди приймали. «Слабко»: є лише доказ, який суди відхиляли, або його допустимість під питанням. «Не закрито»: доказу немає.'+(m.r.some(r=>r.o)?' «Не потрібно»: обставину не інкриміновано.':'')+'</p>';
   const todo=m.r.map((r,i)=>[r,st[i]]).filter(x=>x[1]===2||x[1]===3).sort((x,y)=>y[1]-x[1]);
-  if(todo.length) h+='<div class="sh">Що варто посилити</div><div class="group">'+todo.map(([r,s])=>'<div class="row" style="align-items:flex-start"><span class="main"><span class="t" style="font-size:15px">'+esc(r.t)+'</span><div class="s" style="line-height:1.5">Суди приймали: '+r.y.map(x=>povCases(x[0].toLowerCase()===x[0]||/^[А-ЯІЇЄҐA-Z]{2}/.test(x)?x:x[0].toLowerCase()+x.slice(1))).join("; ")+'</div></span><span class="badge '+POV_ST[s][1]+'">'+POV_ST[s][0]+'</span></div>').join("")+'</div>';
+  if(todo.length) h+='<div class="sh">Що варто посилити</div><div class="group">'+todo.map(([r,s])=>'<div class="row" style="align-items:flex-start"><span class="main"><span class="t" style="font-size:15px">'+esc(r.t)+'</span><div class="s" style="line-height:1.5">'+(r.y.length?'Суди приймали: ':'Прикладу серед прочитаних вироків немає')+r.y.map(x=>povCases(x[0].toLowerCase()===x[0]||/^[А-ЯІЇЄҐA-Z]{2}/.test(x)?x:x[0].toLowerCase()+x.slice(1))).join("; ")+'</div></span><span class="badge '+POV_ST[s][1]+'">'+POV_ST[s][0]+'</span></div>').join("")+'</div>';
   if(rated) h+='<div class="btns"><button class="btn ghost" data-a="pov0" data-v="'+m.k+'|">Скинути позначки</button></div><p class="note">Позначки не зберігаються після виходу з екрана, але потрапляють у посилання «Поділитися».</p>';
   if(m.f) h+='<div class="sh">Зверніть увагу</div><p class="note">'+povCases(m.f)+'</p>';
   return h+povNote()+'</div>';
@@ -756,7 +759,7 @@ function artList(arts){
 }
 function vBeb(){
   const g=GB, arts=Object.keys(g.arts).filter(a=>a!=="000");
-  return header("Покарання: БЕБ",S.tab!=="soon")+'<div class="wrap">'+(S.inst==="all"?segVaks("beb"):'')+comboRow()+regSel()+complNote()+
+  return header("Покарання: БЕБ",S.tab!=="soon")+'<div class="wrap">'+(S.inst==="all"?segVaks("beb"):'')+comboRow()+povRow()+regSel()+complNote()+
    '<p class="note" style="margin-top:0">Вироки за статтями, які ст. 216 КПК відносить до підслідності БЕБ, у відкритих даних ДСА: <b>'+g.verdicts+'</b> (без повторних публікацій), '+g.from+' – '+g.cut+'. ЄДРСР не зберігає, який орган розслідував справу, тому вибірку зроблено за статтями; частину вироків 2022–2023 рр. могли розслідувати інші органи. Перелік статей — за ч. 3 ст. 216 КПК (редакція від 19.11.2026). Ст. 191, 364 і пов’язані ст. 192, 358, 366, 369 (підслідні БЕБ лише за певних умов) не включено. Підакцизні товари (ст. 204) і підроблення реєстраційних документів (ст. 205-1) — однотипні справи, нижче лише кількість вироків за їхніми категоріями ЄДРСР. Частина вироків за ст. 204 опублікована під категорією ст. 199, тому потрапила до розбору.</p>'+
    artList(arts)+
    '<div class="sh">Без розбору текстів</div><div class="group">'+Object.entries(BEB_META).map(([a,o])=>'<div class="row"><span class="main"><span class="t">Ст. '+a+' КК</span><div class="s">'+esc(o.t)+' · '+o.y.map(y=>y[0]+': '+y[1]).join(" · ")+'</div></span><span class="v">'+o.y.reduce((s,y)=>s+y[1],0)+'</span></div>').join("")+'</div>'+
@@ -777,7 +780,7 @@ function vKas(k){
 }
 function vNpu(){
   const g=GN, arts=Object.keys(g.arts).filter(a=>a!=="000");
-  return header("Покарання: поліція",S.tab!=="soon")+'<div class="wrap">'+(S.inst==="all"?segVaks("police"):'')+comboRow()+regSel()+complNote()+
+  return header("Покарання: поліція",S.tab!=="soon")+'<div class="wrap">'+(S.inst==="all"?segVaks("police"):'')+comboRow()+povRow()+regSel()+complNote()+
    (g.interim?'<div class="alert a-info" style="margin-top:0"><b>Проміжні дані</b>Завантаження вироків поліції триває. Зараз тут '+vyr(g.verdicts)+'; після завантаження числа зміняться.</div>':'')+
    '<p class="note" style="margin-top:0">Справи поліції — більшість кримінальних вироків у ЄДРСР, тому тут вибірка, а не всі вироки: до 50 вироків першої інстанції на область за кожною з найчастіших категорій справ і апеляційні вироки з відкритих даних ДСА — <b>'+g.verdicts+'</b> (без повторних публікацій), '+g.from+' – '+g.cut+'.'+npuAdd()+' Вирок рахується за першою статтею Особливої частини КК у резолютивній частині. Частки показують, як вирішено справи у вибірці, а не в усіх справах.</p>'+
    artList(arts)+apSum("nap","виправдувальні вироки і вироки з реальним позбавленням волі (без ст. 75 КК)")+
@@ -785,7 +788,7 @@ function vNpu(){
 }
 function vDbr(){
   const g=GD, arts=Object.keys(g.arts).filter(a=>a!=="000");
-  return header("Покарання: ДБР",S.tab!=="soon")+'<div class="wrap">'+(S.inst==="all"?segVaks("dbr"):'')+comboRow()+regSel()+complNote()+
+  return header("Покарання: ДБР",S.tab!=="soon")+'<div class="wrap">'+(S.inst==="all"?segVaks("dbr"):'')+comboRow()+povRow()+regSel()+complNote()+
    '<p class="note" style="margin-top:0">Вироки за військовими злочинами (ст. 402–435 КК, крім ст. 422 — підслідність ДБР) у відкритих даних ДСА: <b>'+g.verdicts+'</b> (без повторних публікацій), '+g.from+' – '+g.cut+'. Ст. 407 (СЗЧ) і 402 (непокора) розібрано повністю лише для м. Києва, Київської, Одеської, Дніпропетровської й Харківської областей, для інших — вибірка; нижче — загальна кількість вироків за роками. Вирок рахується за першою статтею Особливої частини КК у резолютивній частині.</p>'+
    artList(arts)+
    '<div class="sh">Без розбору текстів</div><div class="group">'+Object.entries(DBR_META).map(([a,o])=>'<div class="row"><span class="main"><span class="t">Ст. '+a+' КК</span><div class="s">'+esc(o.t)+' · '+o.y.map(y=>y[0]+': '+y[1]).join(" · ")+'</div></span><span class="v">'+o.y.reduce((s,y)=>s+y[1],0)+'</span></div>').join("")+'</div>'+
@@ -808,7 +811,7 @@ function vVaks(){
   const g=GV, arts=Object.keys(g.arts).filter(a=>a!=="000").sort((a,b)=>g.arts[b].n-g.arts[a].n);
   const yc={}; g.V.forEach(v=>{const y=(v[1]||"").slice(-4); if(y) yc[y]=(yc[y]||0)+1;}); const ys=Object.keys(yc).sort(), mx=Math.max(...Object.values(yc));
   const sum=k=>arts.reduce((s,a)=>s+(g.arts[a][k]||0),0);
-  return header("Покарання: ВАКС",S.tab!=="vaks")+'<div class="wrap">'+(S.inst==="all"?segVaks("vaks"):'')+comboRow()+
+  return header("Покарання: ВАКС",S.tab!=="vaks")+'<div class="wrap">'+(S.inst==="all"?segVaks("vaks"):'')+comboRow()+povRow()+
    '<p class="note" style="margin-top:0">Вироки Вищого антикорупційного суду та Апеляційної палати у відкритих даних ДСА: <b>'+g.verdicts+'</b> (без повторних публікацій), '+g.from+' – '+g.cut+'. Вирок рахується за першою статтею Особливої частини КК у резолютивній частині.</p>'+(g.hid?'<div class="alert a-info"><b>Не вся практика ВАКС</b>'+esc(hidNote(g))+'</div>':'')+
    '<div class="sh">Статті <span class="badge b-ok">Дані ЄДРСР</span></div><div class="group">'+arts.map(a=>{const A=g.arts[a];return '<button class="row" data-a="sa" data-v="'+a+'"><span class="main"><span class="t">Ст. '+a+' КК</span>'+(ARTF[a]?'<div class="s">'+esc(ARTF[a])+'</div>':'')+'</span><span class="v">'+A.n+'</span><span class="chev">›</span></button>'}).join("")+'</div>'+
    '<div class="sh">Результат</div><div class="group">'+[["Обвинувальні вироки першої інстанції",sum("conv1")],["Виправдувальні",sum("acq")],["Частково виправдувальні",sum("part")],["Вироки Апеляційної палати",sum("appeal")]].map(r=>'<div class="row"><span class="main t" style="font-size:15px">'+r[0]+'</span><span class="v">'+r[1]+'</span></div>').join("")+'</div>'+
@@ -856,7 +859,7 @@ function view(t){
   if(t.v==="sp") return vSentPart(t.p);
   if(t.v==="sim") return vSimilar(t.p);
   if(t.v==="combo") return vCombo(t.p);
-  if(t.v==="povs") return vPovs();
+  if(t.v==="povs") return vPovs(t.p);
   if(t.v==="pov") return vPov(t.p);
   if(t.v==="pilot111") return vPilot111(t.p);
   if(t.v==="pre") return vPre(t.p);
@@ -932,6 +935,8 @@ document.addEventListener("click",e=>{
   else if(a==="combog"){ S.pzOpen=S.pzOpen===v?null:v; render(true); }
   else if(a==="combok"){ const c=pzParse(cur().p), i=c.on.indexOf(v); if(i<0) c.on.push(v); else c.on.splice(i,1); S.pg={}; comboSet(pzKey(c.o,c.a)+c.on.join(",")); }
   else if(a==="comboload"){ PZ_ERR=false; render(true); }
+  else if(a==="povl") push("povs",v);
+  else if(a==="povl0"){ cur().p=v; render(); }
   else if(a==="pov"){ S.povOpen=null; push("pov",v); }
   else if(a==="povo"){ S.povOpen=S.povOpen===+v?null:+v; render(true); }
   else if(a==="povs"){ const [i,x]=v.split("|").map(Number), {m,st}=povParse(cur().p); st[i]=st[i]===x?0:x; cur().p=m.k+"|"+st.join(""); render(true); }
