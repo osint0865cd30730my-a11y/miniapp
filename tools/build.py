@@ -12,6 +12,7 @@
                            при збиранні додається до даних як поле ref
     data/positions.json  — позиції, яких немає в data.json: пропущені конвеєром позиції бази ВС (lpd: true)
                            і висновки з оглядів ККС (поле src); ведеться в репозиторії, додається до p
+    data/povnota.json    — карти «Повнота доказування»; ведеться в репозиторії, додається як поле pov
 
 Команди (запускати з кореня репозиторію):
     python3 tools/build.py
@@ -87,8 +88,8 @@ def add_positions(d: dict) -> None:
 
 
 def with_extras(data: str) -> str:
-    """Додає до даних те, що ведеться в репозиторії: передачі на ОП/ВП (data/referrals.json → ref)
-    і позиції з оглядів ККС (data/positions.json → p)."""
+    """Додає до даних те, що ведеться в репозиторії: передачі на ОП/ВП (data/referrals.json → ref),
+    позиції з оглядів ККС (data/positions.json → p) і карти повноти доказування (data/povnota.json → pov)."""
     d = json.loads(data)
     add_positions(d)
     ref = ROOT / "data" / "referrals.json"
@@ -100,6 +101,9 @@ def with_extras(data: str) -> str:
             it["a"] = ref_articles(it.get("issue", ""), it.pop("art", []))
             items.append(it)
         d["ref"], d["refUpdated"] = items, r.get("updated", "")
+    pov = ROOT / "data" / "povnota.json"
+    if pov.exists():
+        d["pov"] = {k: v for k, v in json.loads(read(pov)).items() if k != "_"}
     return json.dumps(d, ensure_ascii=False, separators=(",", ":"))
 
 
