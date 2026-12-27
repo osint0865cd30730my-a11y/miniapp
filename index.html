@@ -612,7 +612,7 @@ function complNote(){
 const srcNote = () => '<p class="note">Джерело: '+esc(G.source)+'. Вироки з '+G.from+' до '+G.cut+', '+vyr(G.verdicts)+' без повторних публікацій. Розбір автоматичний, за резолютивною частиною: перед цитуванням звіряйте з текстом. Дані не є рекомендацією щодо міри покарання.</p>';
 function vSentHome(){
   const arts=Object.keys(G.arts).sort((a,b)=>artCount(b)-artCount(a));
-  return header("Практика покарань")+'<div class="wrap">'+(S.inst==="all"?segVaks("sbu"):'')+perSel()+regSel()+complNote()+
+  return header("Практика покарань")+'<div class="wrap">'+(S.inst==="all"?segVaks("sbu"):'')+comboRow()+perSel()+regSel()+complNote()+
    '<div class="sh">Вироки за підслідністю СБУ · '+esc(rname(S.reg))+' <span class="badge b-ok">Дані ЄДРСР</span></div><div class="group">'+
    arts.map(a=>{const n=artCount(a);const n2=S.reg2?artCountG(a,S.reg2):0;return (n||n2)?'<button class="row" data-a="sa" data-v="'+a+'"><span class="main"><span class="t">Ст. '+a+' КК</span>'+(ARTF[a]?'<div class="s">'+esc(ARTF[a])+'</div>':'')+'</span>'+two(n,n2)+'<span class="chev">›</span></button>':''}).join("")+'</div>'+
    (S.per==="pre"&&G===GSP?apSum("sap","виправдувальні вироки і вироки з реальним позбавленням волі (без ст. 75 КК), ухвалені до 24.02.2022")+'<div class="sh">Касація</div><div class="group"><button class="row" data-a="kas" data-v="sbupre"><span class="main"><span class="t" style="font-size:15px">Постанови ККС у справах СБУ до 24.02.2022: де рішення скасовано або змінено</span></span><span class="chev">›</span></button></div>':kasSum("skas"))+srcNote()+
@@ -625,6 +625,7 @@ function vSentArt(a){
   let h=header("Ст. "+a+" КК",true)+'<div class="wrap">'+regSel()+(ARTF[a]?'<p class="note" style="margin-top:0">'+esc(ARTF[a])+'</p>':'');
   h+='<div class="sh">Обвинувальні вироки першої інстанції · '+esc(rname(g))+'</div><div class="group">'+(parts.map(k=>{const p=A.parts[k],{t,top}=partHead(p,g);
      const t2=S.reg2?partHead(p,S.reg2).t:0;return (t||t2)?'<button class="row" data-a="sp" data-v="'+a+'|'+k+'"><span class="main"><span class="t">'+(k==="без частини"?"Частину не визначено":k)+'</span>'+((PARTS[a]||{})[k]?'<div class="s">'+esc(PARTS[a][k])+'</div>':'')+'<div class="s">'+top.map(x=>esc(x[0])+' — '+x[1]).join(", ")+'</div></span>'+two(t,t2)+'<span class="chev">›</span></button>':''}).join("")||'<div class="pad note">Для цієї області вироків немає.</div>')+'</div>';
+  h+=comboRow(a);
   h+=apArt(A,g);
   if(g==="*") h+='<div class="sh">Усі вироки за статтею · Україна</div><div class="group">'+[["Усього вироків",A.n],["Виправдувальні",A.acq],["Частково виправдувальні",A.part],["Апеляційні вироки",A.appeal],["Текст закрито",A.closed]].map(r=>'<div class="row"><span class="main t" style="font-size:15px">'+r[0]+'</span><span class="v">'+r[1]+'</span></div>').join("")+'</div>'+
     (G===GV?'':'<div class="sh">За областями</div><div class="group">'+A.regions.slice(0,12).map(r=>'<div class="row"><span class="main t" style="font-size:15px">'+esc(r[0])+'</span><span class="v">'+r[1]+'</span></div>').join("")+'</div>');
@@ -683,6 +684,67 @@ function vSimilar(v){
       return '<a class="row" href="https://reyestr.court.gov.ua/Review/'+x[0]+'" target="_blank" rel="noopener"><span class="main"><span class="t" style="font-size:15px">'+esc(tags)+'</span><div class="s">'+x[1]+' · '+esc(c[0])+' · справа № '+esc(x[2])+'</div></span><span class="chev">↗</span></a>'; })+'</div>';
   h+='<p class="note">Схожість — лише за ознаками з резолютивної частини: частина статті, область, угода, заочний розгляд, ст. 69, ст. 75, конфіскація. Обставин справи, особи обвинуваченого, пом’якшувальних і обтяжувальних обставин тут не враховано, тож це орієнтир, а не прогноз покарання. Строк — призначений за цю частину статті; за ст. 75 його не відбувають реально. Порівняння не є оцінкою судів чи суддів.</p>';
   return h+srcNote()+'</div>';
+}
+/* ===== Комбінований пошук: хто + що зробив + інші ознаки (вироки за підслідністю СБУ) =====
+   poshuk.json поряд із застосунком (конвеєр бази, скрипти work/oznaky на комп'ютері власника) підвантажується лише тут.
+   PZ: L — підписи ознак (група або «forma:<стаття>»), C — суди, T — перелік ознак «група:код», N — описи прочитаних справ,
+   V — [id ЄДРСР, дата, справа, суд, стаття, [ознаки], строк (99 — довічне), результат (1 засуджено, 2 виправдано, 3 частково), апеляція].
+   Стан — у параметрі екрана: "стаття|ознака,ознака", тому його передає «Поділитися». У межах групи «або», між групами «і». */
+let PZ=null, PZ_ERR=false;
+function loadPZ(){ PZ_ERR=false;
+  return fetch("poshuk.json").then(r=>{ if(!r.ok) throw 0; return r.json(); }).then(d=>{ d.X={}; d.T.forEach((t,i)=>d.X[t]=i);
+    d.A={}; d.V.forEach((v,i)=>(d.A[v[4]]=d.A[v[4]]||[]).push(i)); PZ=d; }).catch(()=>{ PZ_ERR=true; }).then(()=>{ if(cur().v==="combo") render(true); }); }
+const PZ_G=[["subj","Ким є особа"],["forma","Форма діяння"],["sposib","Що саме робила особа"],["sfera","Сфера шкоди"],["kanal","Канал зв’язку чи поширення"],["rozgl","Розгляд і покарання"]];
+const PZ_PRE=[["Медійна особа, державна зрада, шкода інформаційній безпеці","111|subj:media,sposib:informdiya,sfera:inform"],
+ ["Правоохоронець перейшов на бік ворога","111|subj:pravooh,forma:perehid"],
+ ["Суддя чи адвокат працює в окупаційному суді","111|subj:suddia_adv,sposib:sud_okup"],
+ ["Передача відомостей про ЗСУ через Telegram","111|sposib:vidom,kanal:telegram"],
+ ["Депутат і керівна посада або «референдум» (ч. 5 ст. 111-1)","111-1|subj:deputat,forma:ch5"],
+ ["Освітянин і пропаганда в школі (ч. 3 ст. 111-1)","111-1|subj:osvita,forma:ch3"],
+ ["Підприємець і співпраця з агресором (ч. 4 ст. 111-1)","111-1|subj:pidpr,forma:ch4"],
+ ["Адміністратор групи про патрулі ТЦК","114-1|subj:admin,forma:tck"],
+ ["Пенсіонер і дописи в «Однокласниках»","436-2|subj:pens,kanal:ok"],
+ ["Воєнний злочин: сексуальне насильство","438|forma:zgvalt"],
+ ["Воєнний злочин: обстріл цивільних","438|forma:obstril"]];
+const pzParse = p => { const [a,k]=String(p||"").split("|"); return {a:a||"111",on:(k||"").split(",").filter(Boolean)}; };
+const pzLab = (a,k) => { const [g,c]=k.split(":"); return (PZ.L[g+":"+a]||PZ.L[g]||{})[c]; };
+function pzFind(a,on,reg){ const m={}; on.forEach(k=>{ const g=k.split(":")[0]; (m[g]=m[g]||[]).push(PZ.X[k]); }); const gs=Object.values(m);
+  return (PZ.A[a]||[]).filter(i=>{ const v=PZ.V[i]; return (reg==="*"||PZ.C[v[3]][1]===reg)&&gs.every(g=>g.some(t=>v[5].includes(t))); }); }
+const pzYrs = y => y===99?"довічне позбавлення волі":y?String(Math.round(y*10)/10).replace(".",",")+" р.":"";
+const pzRow = i => { const v=PZ.V[i], has=k=>v[5].includes(PZ.X["rozgl:"+k]), n=PZ.N[v[0]];
+  const t=[v[7]===2?"Виправдано":pzYrs(v[6])||"Строк не розпізнано", has("st75")?"ст. 75":"", has("ugoda")?"угода":"", has("st69")?"ст. 69":"", has("zaochno")?"заочно":"", v[8]?"вирок апеляції":""].filter(Boolean).join(" · ");
+  return '<a class="row" href="'+EDRSR+esc(v[0])+'" target="_blank" rel="noopener"><span class="main"><span class="t" style="font-size:15px">'+esc(t)+'</span>'+(n?'<div class="s" style="color:var(--text)">'+esc(n)+'</div>':'')+'<div class="s">'+esc(v[1])+' · '+esc(PZ.C[v[3]][0])+' · справа № '+esc(v[2])+'</div></span><span class="chev">↗</span></a>'; };
+const comboRow = a => (G===GS&&S.per!=="pre")?'<div class="group"><button class="row" data-a="combo" data-v="'+esc(a||"111")+'|"><span class="main"><span class="t">Комбінований пошук вироків</span><div class="s">Хто, що зробив, яким каналом, у чому шкода: ознаки в будь-якому поєднанні</div></span><span class="chev">›</span></button></div>':'';
+function vCombo(p){
+  let h=header("Пошук вироків",true)+'<div class="wrap">';
+  if(!PZ){ if(PZ_ERR) return h+'<div class="alert a-warn"><b>Вироки не завантажилися</b>Перевірте з’єднання і спробуйте ще раз.</div><div class="btns"><button class="btn ghost" data-a="comboload">Спробувати ще раз</button></div></div>';
+    if(!S.pzLoad){ S.pzLoad=true; loadPZ().then(()=>{ S.pzLoad=false; }); } return h+'<p class="note" role="status">Завантажую вироки…</p></div>'; }
+  const st=pzParse(p), a=PZ.A[st.a]?st.a:"111", on=st.on.filter(k=>k in PZ.X&&pzLab(a,k)), g=S.reg;
+  const arts=Object.keys(PZ.A).filter(x=>x===a||PZ.A[x].length>=10).sort((x,y)=>PZ.A[y].length-PZ.A[x].length);
+  h+='<p class="note" style="margin-top:0">'+vyr(PZ.V.length)+' за підслідністю СБУ з 24.02.2022 до '+fd(PZ.cut)+'. Кілька ознак в одній групі розширюють пошук («або»), ознаки з різних груп звужують його («і»).</p>'+
+    '<div class="cmpsel"><div><label class="note" for="pzart">Стаття КК</label><select class="sel" id="pzart">'+arts.map(x=>'<option value="'+x+'"'+(x===a?' selected':'')+'>Ст. '+x+' · '+PZ.A[x].length+'</option>').join("")+'</select></div>'+
+    '<div><label class="note" for="rsel">Область суду</label><select class="sel" id="rsel"><option value="*">Вся Україна</option>'+regs().map(r=>'<option'+(r===g?' selected':'')+'>'+esc(r)+'</option>').join("")+'</select></div></div>';
+  const groups=PZ_G.map(([k,t])=>{ const cnt={}; pzFind(a,on.filter(x=>x.split(":")[0]!==k),g).forEach(i=>PZ.V[i][5].forEach(x=>{ cnt[x]=(cnt[x]||0)+1; }));
+    const ks=PZ.T.filter(x=>x.split(":")[0]===k&&pzLab(a,x)&&(cnt[PZ.X[x]]||on.includes(x)));
+    ks.sort((x,y)=>k==="forma"&&a==="111-1"?x.localeCompare(y):(cnt[PZ.X[y]]||0)-(cnt[PZ.X[x]]||0));
+    if(!ks.length) return "";
+    const sel=on.filter(x=>x.split(":")[0]===k), open=S.pzOpen===k;
+    return '<button class="row" data-a="combog" data-v="'+k+'" aria-expanded="'+open+'"><span class="main"><span class="t" style="font-size:15px">'+t+'</span><div class="s"'+(sel.length?' style="color:var(--gold-t)"':'')+'>'+(sel.length?sel.map(x=>esc(pzLab(a,x))).join(" або "):"Не важливо")+'</div></span><span class="chev">'+(open?'⌄':'›')+'</span></button>'+
+      (open?'<div class="chips" style="flex-wrap:wrap;padding:2px 16px 14px">'+ks.map(x=>'<button class="chip" style="flex:0 1 auto;white-space:normal" data-a="combok" data-v="'+x+'" aria-pressed="'+on.includes(x)+'">'+esc(pzLab(a,x))+' <span style="color:var(--gold-t);font-variant-numeric:tabular-nums">'+(cnt[PZ.X[x]]||0)+'</span></button>').join("")+'</div>'+
+        (k==="sfera"?'<p class="note" style="margin:0 16px 12px">Лише вироки, де суд назвав конкретну сферу, а не переписав увесь перелік зі статті.</p>':''):''); }).join("");
+  h+='<div class="group">'+groups+'</div>'+(on.length?'<div class="btns"><button class="btn ghost" data-a="combo0" data-v="'+a+'|">Скинути ознаки</button></div>':'');
+  if(!on.length) h+='<div class="sh">Готові комбінації</div><div class="group">'+PZ_PRE.map(([t,q])=>{ const x=pzParse(q); return '<button class="row" data-a="combo0" data-v="'+q+'"><span class="main t" style="font-size:15px">'+esc(t)+'</span><span class="v">'+pzFind(x.a,x.on,g).length+'</span><span class="chev">›</span></button>'; }).join("")+'</div>';
+  const R=pzFind(a,on,g), has=(i,k)=>PZ.V[i][5].includes(PZ.X["rozgl:"+k]), conv=R.filter(i=>PZ.V[i][7]===1||PZ.V[i][7]===3), life=conv.filter(i=>PZ.V[i][6]===99).length;
+  const ys=conv.map(i=>PZ.V[i][6]).filter(y=>y&&y!==99).sort((x,y)=>x-y), acq=R.filter(i=>PZ.V[i][7]===2).length;
+  h+='<div class="sh" aria-live="polite">Знайдено: '+vyr(R.length)+' · '+esc(rname(g))+'</div>';
+  if(!R.length) return h+'<div class="alert a-info"><b>Таких вироків немає</b>Зніміть одну з ознак або оберіть «Вся Україна».</div></div>';
+  const row=(t,v)=>'<div class="row"><span class="main t" style="font-size:15px">'+t+'</span><span class="v">'+v+'</span></div>', part=n=>n+(R.length>=10?' · '+(n/R.length<.005?'менше 1%':pct(n,R.length)):''), rz=(t,k)=>{ const n=R.filter(i=>has(i,k)).length; return n?row(t,part(n)):''; };
+  h+='<div class="group">'+(ys.length?row("Строк позбавлення волі, медіана",fy(qv(ys,.5))+' <span style="color:var(--hint);font-weight:500">('+ys.length+')</span>')+(ys.length>=10?row("Половина вироків у межах",fy(qv(ys,.25))+" – "+fy(qv(ys,.75))):''):'')+
+    (life?row("Довічне позбавлення волі",life):'')+rz("Заочно","zaochno")+rz("Угода","ugoda")+rz("Звільнено з випробуванням (ст. 75)","st75")+rz("Нижче від найнижчої межі (ст. 69)","st69")+(acq?row("Виправдано",acq):'')+'</div>';
+  if(R.length<10) h+='<p class="note" style="margin-top:6px">Вироків менше 10, тому медіана тут випадкова. Дивіться самі вироки.</p>';
+  h+='<div class="sh">Вироки, від найновіших</div><div class="group">'+listBlock("combo|"+a+"|"+on.join(",")+"|"+g,R,pzRow)+'</div>';
+  h+='<p class="note">Ознаки визначено автоматично за текстом вироку і звірено вибірково: частина вироків могла не потрапити, трапляються й зайві. За уривками вироків вручну визначено «Інформаційну діяльність», а в ст. 438 — сексуальне насильство, обстріли, військовополонених і службу в армії рф. Вироків тут менше, ніж у загальній статистиці: не враховано процесуальні ухвали, які в реєстрі оприлюднено як вироки, і тексти, закриті судом. Перед цитуванням відкрийте вирок. Строк — найбільший за цією статтею у вироку; за ст. 75 його не відбувають реально. Дані не є рекомендацією щодо міри покарання і не оцінюють судів чи суддів. Джерело: ДСА, відкриті дані ЄДРСР (CC BY).</p>';
+  return h+'</div>';
 }
 function vSentPart(v){
   const [a,k]=v.split("|"), p=G.arts[a].parts[k], g=S.reg, g2=S.reg2, s=SENT[v], rr=partRows(p,g), t=rr.length, rr2=g2?partRows(p,g2):[], t2=rr2.length;
@@ -938,6 +1000,7 @@ function view(t){
   if(t.v==="sa") return vSentArt(t.p);
   if(t.v==="sp") return vSentPart(t.p);
   if(t.v==="sim") return vSimilar(t.p);
+  if(t.v==="combo") return vCombo(t.p);
   if(t.v==="pilot111") return vPilot111(t.p);
   if(t.v==="pre") return vPre(t.p);
   if(t.v==="check") return vCheck();
@@ -968,6 +1031,7 @@ function saveScroll(){ const st=S.stacks[S.tab]; if(!st||!st.length) return; con
   else st[d].y=window.scrollY; }
 function goBack(){ const st=S.stacks[S.tab]; if(st&&st.length>1){ st.pop(); S.cls=null; S.sharePanel=false; render(); return true; } return false; }
 function push(v,p){ if(!document.body.classList.contains("desk")) saveScroll(); S.stacks[S.tab].push({v,p}); S.cls=null; S.sharePanel=false; render(); }
+function comboSet(p){ cur().p=p; render(true); }
 let toastT; function toast(m){ const t=$("toast"); t.textContent=m; t.hidden=false; clearTimeout(toastT); toastT=setTimeout(()=>t.hidden=true,2600); }
 
 document.addEventListener("click",e=>{
@@ -1006,6 +1070,11 @@ document.addEventListener("click",e=>{
   else if(a==="tglink"){ const url=BOT_LINK+"?start="+encodeURIComponent(v), W=window.Telegram&&window.Telegram.WebApp;
     if(W&&W.openTelegramLink&&W.initData) W.openTelegramLink(url); else window.open(url,"_blank","noopener"); }
   else if(a==="sim"){ push("sim",v); }
+  else if(a==="combo"){ S.pzOpen=null; S.pg={}; push("combo",v); }
+  else if(a==="combo0"){ S.pzOpen=null; S.pg={}; cur().p=v; render(); }
+  else if(a==="combog"){ S.pzOpen=S.pzOpen===v?null:v; render(true); }
+  else if(a==="combok"){ const c=pzParse(cur().p), i=c.on.indexOf(v); if(i<0) c.on.push(v); else c.on.splice(i,1); S.pg={}; comboSet(c.a+"|"+c.on.join(",")); }
+  else if(a==="comboload"){ PZ_ERR=false; render(true); }
   else if(a==="simf"){ S.sim=S.sim||{}; S.sim[v]=((S.sim[v]||0)+1)%3; S.pg={}; render(true); }
   else if(a==="simfresh"){ S.simFresh=!S.simFresh; S.pg={}; render(true); }
   else if(a==="motion"){ const txt=forMotion(P(v)), done=()=>toast(P(v).src?"Скопійовано. Текст — з огляду практики ККС ВС: перед поданням звірте з рішенням.":"Скопійовано. Текст позиції — з Бази правових позицій ВС: перед поданням звірте з рішенням.");
@@ -1037,7 +1106,7 @@ document.addEventListener("click",e=>{
     S.check=out; render(true); }
 });
 document.addEventListener("input",e=>{ if(e.target.id==="q"){ S.q=e.target.value; $("results").innerHTML=resultsHTML(); } });
-document.addEventListener("change",e=>{ if(e.target.id==="dsel"){ S.district=e.target.value; save(); render(true); } if(e.target.id==="rsel"){ S.reg=e.target.value; if(S.reg2===S.reg) S.reg2=""; S.sv=null; S.pg={}; save(); render(true); } if(e.target.id==="rsel2"){ S.reg2=e.target.value; save(); render(true); } });
+document.addEventListener("change",e=>{ if(e.target.id==="dsel"){ S.district=e.target.value; save(); render(true); } if(e.target.id==="pzart"){ S.pg={}; S.pzOpen=null; comboSet(e.target.value+"|"); } if(e.target.id==="rsel"){ S.reg=e.target.value; if(S.reg2===S.reg) S.reg2=""; S.sv=null; S.pg={}; save(); render(true); } if(e.target.id==="rsel2"){ S.reg2=e.target.value; save(); render(true); } });
 function fromHash(){ const h=location.hash.slice(1); if(S.stacks[h]&&h!==S.tab){ S.tab=h; render(); } }
 window.addEventListener("hashchange",fromHash);
 const h0=location.hash.slice(1); if(S.stacks[h0]) S.tab=h0;
