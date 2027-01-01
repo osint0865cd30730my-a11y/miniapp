@@ -1,0 +1,94 @@
+# Проєкт Xcode створює XcodeGen: `xcodegen generate` у цій теці (LEXK.xcodeproj у git не зберігається).
+name: LEXK
+options:
+  bundleIdPrefix: app.lexk
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: uk
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+settings:
+  base:
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+targets:
+  LEXK:
+    type: application
+    platform: iOS
+    sources:
+      - path: LEXK
+        excludes:
+          - web
+          - Info.plist
+      - path: LEXK/web
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - target: LEXKWidget
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.lexk.praktyka
+        PRODUCT_NAME: LEXK
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    info:
+      path: LEXK/Info.plist
+      properties:
+        CFBundleDisplayName: LEX_K
+        CFBundleDevelopmentRegion: uk
+        CFBundleLocalizations: [uk]
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleURLTypes:
+          - CFBundleURLName: app.lexk.praktyka
+            CFBundleTypeRole: Viewer
+            CFBundleURLSchemes: [lexk]
+        ITSAppUsesNonExemptEncryption: false
+        LSRequiresIPhoneOS: true
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UIUserInterfaceStyle: Dark
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [app.lexk.praktyka.refresh]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        # Звідки застосунок бере оновлення бази (той самий сайт, що показує Telegram) і де лежить політика приватності
+        LEXKDataBase: https://osint0865cd30730my-a11y.github.io/miniapp/
+        LEXKPrivacyURL: https://osint0865cd30730my-a11y.github.io/miniapp/privacy.html
+  LEXKWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: LEXKWidget
+        excludes:
+          - Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.lexk.praktyka.widget
+        PRODUCT_NAME: LEXKWidget
+        SKIP_INSTALL: YES
+        ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME: WidgetBackground
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    info:
+      path: LEXKWidget/Info.plist
+      properties:
+        CFBundleDisplayName: LEX_K
+        CFBundleDevelopmentRegion: uk
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+schemes:
+  LEXK:
+    build:
+      targets:
+        LEXK: all
+    run:
+      config: Debug
+    archive:
+      config: Release
