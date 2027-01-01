@@ -3,8 +3,8 @@ name: LEX_K iOS
 # Надсилання в TestFlight — лише вручну (Run workflow) і лише коли додано секрети Apple: див. ios/README.md.
 on:
   push:
-    branches: ['claude/**']
-    paths: ['ios/**', 'tools/build_ios.py', '.github/workflows/ios.yml']
+    branches: [main, 'claude/**']
+    paths: ['ios/**', 'src/**', 'tools/build_ios.py', '.github/workflows/ios.yml']
   workflow_dispatch:
     inputs:
       testflight:
@@ -64,14 +64,17 @@ jobs:
           shot() { sleep "${2:-5}"; xcrun simctl io "$UDID" screenshot "shots/$1.png"; }
           xcrun simctl launch "$UDID" app.lexk.praktyka
           shot 01-start 20
-          xcrun simctl openurl "$UDID" "lexk://open/$(code '{"i":"sbu","t":"positions","s":[]}')"; shot 02-positions
-          xcrun simctl openurl "$UDID" "lexk://open/pos-15734"; shot 03-position 6
-          xcrun simctl openurl "$UDID" "lexk://open/$(code '{"i":"sbu","t":"sentencing","s":[]}')"; shot 04-sentencing
-          xcrun simctl openurl "$UDID" "lexk://open/$(code '{"i":"sbu","t":"regions","s":[]}')"; shot 05-regions
-          xcrun simctl openurl "$UDID" "lexk://open/$(code '{"i":"sbu","t":"pretrial","s":[]}')"; shot 06-pretrial
-          xcrun simctl openurl "$UDID" "lexk://open/check"; shot 07-check
-          xcrun simctl openurl "$UDID" "lexk://open/$(code '{"i":"sbu","t":"more","s":[]}')"; shot 08-more
-          xcrun simctl openurl "$UDID" "lexk://open/$(code '{"i":"sbu","t":"more","s":[["about"]]}')"; shot 09-about
+          # Посилання lexk:// через simctl openurl зупиняє системний запит «Open in LEX_K?»,
+          # тому екран передаємо аргументом запуску (працює лише в налагоджувальній збірці).
+          go() { xcrun simctl terminate "$UDID" app.lexk.praktyka || true; xcrun simctl launch "$UDID" app.lexk.praktyka -LEXKOpen "$1"; shot "$2" "${3:-9}"; }
+          go "$(code '{"i":"sbu","t":"positions","s":[]}')" 02-positions 12
+          go pos-15734 03-position
+          go "$(code '{"i":"sbu","t":"sentencing","s":[]}')" 04-sentencing
+          go "$(code '{"i":"sbu","t":"regions","s":[]}')" 05-regions
+          go "$(code '{"i":"sbu","t":"pretrial","s":[]}')" 06-pretrial
+          go check 07-check
+          go "$(code '{"i":"sbu","t":"more","s":[]}')" 08-more
+          go "$(code '{"i":"sbu","t":"more","s":[["about"]]}')" 09-about
           xcrun simctl spawn "$UDID" log show --last 4m --style compact --predicate 'process == "LEXK" AND messageType >= 16' 2>/dev/null | cut -c1-300 | tail -25 || true
           ls -la shots
       - name: Зменшені знімки в журнал

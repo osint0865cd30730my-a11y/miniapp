@@ -23,6 +23,7 @@
 | `index.html`, `bot.json`, `bot-more.json` | **результат збирання** (`bot-more.json` — позиції з `kpk.json` і `kk.json` для бота; окремо, бо `bot.json` читають віджети iPhone і він має лишатися меншим за 4 МБ), руками не редагувати | `tools/build.py` |
 | `cards/*.jpg`, `cards/index.json` | картки «Цифри дня» для каналу, результат збирання (шаблон `tools/card.html`, шрифти `tools/fonts/`) | `tools/build.py` → `tools/cards.py`, потрібен Playwright |
 | `dist/lexk-artifact.html` | результат збирання для артефакту (не в git) | `tools/build.py` |
+| `ios/`, `tools/build_ios.py`, `privacy.html` | застосунок для iPhone (App Store): той самий `src/app.js` в оболонці Swift; відмінності від версії Telegram — лише в `ios/web-src/ios.js` і в переліку замін `PATCHES` у `build_ios.py`. Дані застосунок бере з GitHub Pages: блок `<script id="data">` в `index.html`, `kpk.json`, `kk.json`, `poshuk*.json`, `kks-*.txt` — тож імена цих файлів і форму блоку даних не змінювати без правки `ios/LEXK/DataUpdater.swift`. Подробиці — `ios/README.md` | збирає GitHub (`.github/workflows/ios.yml`), руками не збирати |
 
 ## Порядок роботи
 
@@ -31,7 +32,7 @@
 3. **Оновили дані в базі знань** (build_lexa.py, apply_brand.py або інший конвеєр дав зібраний HTML) → у клоні репозиторію:
    `python3 tools/build.py --data-from шлях/до/зібраного.html`
    Скрипт бере звідти **лише дані**, а код лишає з `src/`. Якщо код у тій копії інший, скрипт зупиниться й покаже різницю в `dist/code-diff.txt`: перенесіть потрібне в `src/` і запустіть ще раз. `--force` — лише коли свідомо відкидаєте код тієї копії.
-4. **Перевірка**: `python3 tools/build.py --check` має сказати, що `index.html` зібрано з `src/` і `data.json`.
+4. **Перевірка**: `python3 tools/build.py --check` має сказати, що `index.html` зібрано з `src/` і `data.json`. Якщо змінювали `src/app.js` — ще `python3 tools/build_ios.py --check`: кожна заміна для iPhone має знайти свій рядок рівно раз; якщо ні, поправте вираз у `PATCHES`.
 5. **Викласти**: коміт `src/`, `data.json`, `data/`, `poshuk*.json`, `kpk.json`, `kk.json`, `index.html`, `bot.json`, `bot-more.json`, `cards/` у `main` (GitHub Pages оновиться за 1–2 хв). Потім **той самий результат** опублікувати в артефакт LEX_K: `dist/lexk-artifact.html` → Artifact publish з `url` артефакту «LEX_K Судова практика» — **лише https://claude.ai/artifact/Q8fm7m3oaWjfBQaV6JkG5h**, разом із супровідними `kks-index.txt`, `kks-cites.txt`, `poshuk*.json`, `kpk.json` і `kk.json` (`files`). Другий артефакт LEX_K (0f6d4e7b-…) видалено 01.12.2026. Артефакт і Telegram завжди мають показувати одну версію.
 6. Код бота — `bot/worker.js`; після зміни його треба вставити у воркер `lexa-bot` на Cloudflare і натиснути Deploy (робить власник).
 

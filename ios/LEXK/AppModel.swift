@@ -32,7 +32,12 @@ final class AppModel {
     @ObservationIgnored private var watchdog: Task<Void, Never>?
     @ObservationIgnored private var checking = false
 
-    private init() {}
+    private init() {
+        #if DEBUG
+        // Для знімків екранів у симуляторі: `simctl launch … -LEXKOpen pos-15734`.
+        if let code = UserDefaults.standard.string(forKey: "LEXKOpen") { open(code: code) }
+        #endif
+    }
 
     // MARK: Вебчастина
 
