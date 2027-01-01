@@ -810,7 +810,10 @@ const PZ_PRE=[["Медійна особа, державна зрада, шкод
  ["Адміністратор групи про патрулі ТЦК","114-1|subj:admin,forma:tck"],
  ["Пенсіонер і дописи в «Однокласниках»","436-2|subj:pens,kanal:ok"],
  ["Воєнний злочин: сексуальне насильство","438|forma:zgvalt"],
- ["Воєнний злочин: обстріл цивільних","438|forma:obstril"]];
+ ["Воєнний злочин: обстріл цивільних","438|forma:obstril"],
+ ["Державна зрада: НСРД серед доказів, повний розгляд","111|dokaz:nsrd,rozgl:povn"],
+ ["Колабораційна діяльність: впізнання недопустиме","111-1|nedop:vpizn"],
+ ["Ст. 436-2: висновок спеціаліста недопустимий","436-2|nedop:spets"]];
 // Органи: f — файл, t — назва, d — стаття за замовчуванням, w — звідки вибірка, pre — готові комбінації
 const PZ_O={sbu:{f:"poshuk.json",t:"СБУ",d:"111",w:"за підслідністю СБУ з 24.02.2022",pre:PZ_PRE},
  vaks:{f:"poshuk-vaks.json",t:"ВАКС",d:"368",w:"ВАКС та його Апеляційної палати з 2019 р.",pre:[["Суддя одержав неправомірну вигоду","vaks:368|subj:suddia_adv"],["Неправомірна вигода понад 1 млн грн","vaks:368|suma:s4"],["Розтрата через закупівлю за завищеною ціною","vaks:191|sposib:zavyshch,obst:zmova"],["Депутат і неправомірна вигода","vaks:368|subj:deputat"],["Недостовірна декларація","vaks:366-2|sposib:dekl"],["Вигода за скасування арешту, повернення майна","vaks:368|sposib:aresht"],["Неправомірна вигода: результати НСРД недопустимі","vaks:368|nedop:nsrd"],["Зловживання владою: виправдано, бо не доведено умисел","vaks:364|prych:umysel"]]},
@@ -830,7 +833,7 @@ const pzPun = i => { const v=PZ.V[i], L=PZ.L.pokar; if(!L||v[7]===0) return L?"�
 const pzRow = i => { const v=PZ.V[i], has=k=>v[5].includes(PZ.X["rozgl:"+k]), n=PZ.N[v[0]];
   const t=[v[7]===2?"Виправдано":pzYrs(v[6])||pzPun(i), v[6]&&v[5].includes(PZ.X["pokar:viisk"])?"дисбат або службове обмеження":"", has("st75")?"ст. 75":"", has("ugoda")?"угода":"", has("st69")?"ст. 69":"", has("zaochno")?"заочно":"", v[8]?"вирок апеляції":""].filter(Boolean).join(" · ");
   return '<a class="row" href="'+EDRSR+esc(v[0])+'" target="_blank" rel="noopener"><span class="main"><span class="t" style="font-size:15px">'+esc(t)+'</span>'+(n?'<div class="s" style="color:var(--text)">'+esc(n)+'</div>':'')+'<div class="s">'+esc(v[1])+' · '+esc(PZ.C[v[3]][0])+' · справа № '+esc(v[2])+'</div></span><span class="chev">↗</span></a>'; };
-const comboRow = a => { const o=pzOrg(); return o?'<div class="group"><button class="row" data-a="combo" data-v="'+esc(pzKey(o,a||PZ_O[o].d))+'"><span class="main"><span class="t">Комбінований пошук вироків</span><div class="s">'+(o==="sbu"?'Хто, що зробив, яким каналом, у чому шкода':(o==="vaks"||o==="beb"?'Хто, що зробив, які докази, що суд визнав недопустимим':'Хто, що зробив, за яких обставин, яке покарання'))+': ознаки в будь-якому поєднанні</div></span><span class="chev">›</span></button></div>':''; };
+const comboRow = a => { const o=pzOrg(); return o?'<div class="group"><button class="row" data-a="combo" data-v="'+esc(pzKey(o,a||PZ_O[o].d))+'"><span class="main"><span class="t">Комбінований пошук вироків</span><div class="s">'+(o==="sbu"?'Хто, що зробив, яким каналом, які докази':(o==="vaks"||o==="beb"?'Хто, що зробив, які докази, що суд визнав недопустимим':'Хто, що зробив, за яких обставин, яке покарання'))+': ознаки в будь-якому поєднанні</div></span><span class="chev">›</span></button></div>':''; };
 function vCombo(p){
   const st=pzParse(p), o=st.o, O=PZ_O[o], K=x=>pzKey(o,x); PZ=PZS[o]||null;
   let h=header("Пошук вироків"+(o==="sbu"?"":": "+O.t),true)+'<div class="wrap">'+(S.inst==="all"?'<div class="chips" style="margin:0 0 10px">'+Object.keys(PZ_O).map(x=>'<button class="chip" aria-pressed="'+(x===o)+'" data-a="combo0" data-v="'+pzKey(x,PZ_O[x].d)+'">'+PZ_O[x].t+'</button>').join("")+'</div>':'');
