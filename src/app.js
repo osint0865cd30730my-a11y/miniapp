@@ -622,7 +622,7 @@ function vCombo(p){
 }
 /* ===== Повнота доказування: обставини складу → чим їх закривали суди → де суд не побачив доказу =====
    Карти — data/povnota.json (складено читанням вироків, збирання додає їх у D.pov): maps — k, o (орган, ключ PZ_O), a (стаття), t, in, f, r: [{t, y, n, o}],
-   c — справа → id ЄДРСР, s — доля виправдання в апеляції. Оцінку ставить користувач; відсотка шансів свідомо немає.
+   c — справа → id ЄДРСР, s — доля справи зі стовпця n, no — примітка до переліку карт органу. Оцінку ставить користувач; відсотка шансів свідомо немає.
    Стан — у параметрі екрана: "карта|цифри станів обставин" (0 не оцінено, 1 закрито, 2 слабко, 3 не закрито, 4 не потрібно). */
 const POV=D.pov||null;
 const POV_ST=[["Не оцінено","b-mute"],["Закрито","b-ok"],["Слабко","b-warn"],["Не закрито","b-bad"],["Не потрібно","b-mute"]];
@@ -641,7 +641,7 @@ function vPovs(p){
   const o=PZ_O[p]?p:"sbu";
   let h=header("Повнота доказування",true)+'<div class="wrap">'; if(!POV) return h+'</div>';
   if(S.inst==="all") h+='<div class="chips" style="margin:0 0 10px">'+Object.keys(PZ_O).filter(x=>povOrg(x).length).map(x=>'<button class="chip" aria-pressed="'+(x===o)+'" data-a="povl0" data-v="'+x+'">'+PZ_O[x].t+'</button>').join("")+'</div>';
-  h+='<p class="note" style="margin-top:0">'+(S.inst==="all"?'':PZ_O[o].t+'. ')+'Оберіть склад злочину. Для кожної обставини побачите, якими доказами її закривали суди і де суд доказу не побачив, та зможете оцінити свою справу.</p><div class="group">'+povOrg(o).map(m=>povBtn(m)).join("")+'</div>';
+  h+='<p class="note" style="margin-top:0">'+(S.inst==="all"?'':PZ_O[o].t+'. ')+'Оберіть склад злочину. Для кожної обставини побачите, якими доказами її закривали суди і де суд доказу не побачив, та зможете оцінити свою справу.</p><div class="group">'+povOrg(o).map(m=>povBtn(m)).join("")+'</div>'+(POV.no&&POV.no[o]?'<p class="note">'+esc(POV.no[o])+'</p>':'');
   return h+povNote()+'</div>';
 }
 function vPov(p){
