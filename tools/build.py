@@ -87,11 +87,25 @@ def add_positions(d: dict) -> None:
                 topics[s]["n"] = topics[s].get("n", 0) + 1
 
 
+def fix_dates(d: dict) -> None:
+    """У базі ВС дата постанови часом на день раніша за справжню: беремо дату з реєстру (kks-index.txt) за id ЄДРСР."""
+    real = {}
+    for line in read(ROOT / "kks-index.txt").splitlines():
+        if line and not line.startswith("#"):
+            _, day, ident, _ = line.split("|")
+            real[ident] = f"{day[:4]}-{day[4:6]}-{day[6:]}"
+    for p in d["p"]:
+        for r in p.get("d") or []:
+            if len(r) > 3 and r[1] and r[3] in real:
+                r[1] = real[r[3]]
+
+
 def with_extras(data: str) -> str:
     """Додає до даних те, що ведеться в репозиторії: передачі на ОП/ВП (data/referrals.json → ref),
     позиції з оглядів ККС (data/positions.json → p) і карти повноти доказування (data/povnota.json → pov)."""
     d = json.loads(data)
     add_positions(d)
+    fix_dates(d)
     ref = ROOT / "data" / "referrals.json"
     if ref.exists():
         r = json.loads(read(ref))

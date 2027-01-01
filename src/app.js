@@ -30,17 +30,17 @@ const depCase = c => DEP.get(nc(c||"").replace(/-к$/,"")) || null;
 // Передачі на ОП ККС / ВП ВС (data/referrals.json у репозиторії → D.ref).
 // Вирішено: у базі є позиція в тій самій справі пізнішої дати або поле decided. ch — справи, від висновків у яких пропонують відступити.
 const ck = c => nc(c||"").replace(/-к$/,"");
-const REF = (D.ref||[]).map(r=>{ const k=ck(r.case); let dec=null;
-  if(k){ const ps=POS.filter(p=>p.d.some(d=>ck(d[2])===k)&&pdate(p)>r.date).sort((a,b)=>pdate(a)<pdate(b)?-1:1); if(ps.length) dec={p:ps[0]}; }
-  if(!dec&&r.decided) dec={d:r.decided};
-  return Object.assign({},r,{k,dec,chk:(r.ch||[]).map(ck)}); }).sort((a,b)=>a.date<b.date?1:-1);
+// Рахуємо ще раз, коли довантажено позиції з kpk.json і kk.json (mergePos).
+const refDec = r => { const ps=r.k?POS.filter(p=>p.d.some(d=>ck(d[2])===r.k)&&pdate(p)>r.date).sort((a,b)=>pdate(a)<pdate(b)?-1:1):[];
+  return ps.length?{p:ps[0]}:r.decided?{d:r.decided}:null; };
+const REF = (D.ref||[]).map(r=>{ const x=Object.assign({},r,{k:ck(r.case),chk:(r.ch||[]).map(ck)}); x.dec=refDec(x); return x; }).sort((a,b)=>a.date<b.date?1:-1);
 const REFBY = new Map(); REF.forEach(r=>r.chk.forEach(c=>{ if(!REFBY.has(c)) REFBY.set(c,[]); REFBY.get(c).push(r); }));
 // позицію пов'язуємо з передачею, лише якщо збігається хоч одна стаття (r.a — статті питання, збирає tools/build.py)
 const pArts = p => p.r.map(s=>s.replace(/^ст\.\s*/,""));
 const refsFor = p => [...new Set(p.d.flatMap(d=>REFBY.get(ck(d[2]))||[]))].filter(r=>pdate(p)<=r.date&&(r.a||[]).some(a=>pArts(p).includes(a)));
 const refPending = p => refsFor(p).filter(r=>!r.dec);
 const refTo = r => r.to==="ВП ВС"?"Велику Палату ВС":r.to==="ОП ККС"?"об’єднану палату ККС":"судову палату ККС";
-const N_REFP = REF.filter(r=>!r.dec).length;
+let N_REFP = REF.filter(r=>!r.dec).length;
 const N_TH = POS.filter(p=>p.h).length; let MARKED = POS.filter(p=>p.m||depBy(p));
 /* ===== Кримінальний процес: kpk.json (tools/kpk_export.py) — решта процесуальних позицій бази ВС, поділ за стадіями,
    висновки про допустимість доказів. Вантажиться одразу після запуску й доповнює POS, тож пошук і перевірка посилань теж їх бачать.
@@ -48,15 +48,33 @@ const N_TH = POS.filter(p=>p.h).length; let MARKED = POS.filter(p=>p.m||depBy(p)
 let KPK=null, KPK_ERR=false, KPK_P=null; const KIN=[], KST=[];
 function loadKPK(){ if(KPK_P) return KPK_P; KPK_ERR=false;
   return KPK_P=fetch("kpk.json").then(r=>{ if(!r.ok) throw 0; return r.json(); }).then(d=>{
-    const add=d.p.filter(p=>!byId.has(String(p.i)));
-    add.forEach(p=>{ p.q=1; POS.push(p); byId.set(String(p.i),p); addIdx(p); p.r.forEach(a=>ARTC[a]=(ARTC[a]||0)+1); });
-    depMap(add).forEach((v,k)=>{ if(!DEP.has(k)) DEP.set(k,v); }); MARKED=POS.filter(p=>p.m||depBy(p)); Object.keys(ART_HIT).forEach(k=>delete ART_HIT[k]);
+    mergePos(d.p);
     KIN.length=KST.length=0; d.g.forEach(([t,items],s)=>{ KST.push({t,a:[],ps:new Set()}); items.forEach(([k,n])=>{ const x={k,n,s,ps:[]}; KIN.push(x); KST[s].a.push(x); }); });
     Object.entries(d.i).forEach(([i,v])=>{ const p=byId.get(i); if(p) v.forEach(j=>{ KIN[j].ps.push(p); KST[KIN[j].s].ps.add(p); }); });
-    KPK=d; }).catch(()=>{ KPK_ERR=true; KPK_P=null; }).then(()=>{
-      // не перемальовуємо поле пошуку, поки в ньому пишуть: оновлюємо лише результати
-      const q=$("q"); if(q&&document.activeElement===q){ $("results").innerHTML=resultsHTML(); return; }
-      if(S.inst&&["home","pos","byart","arts","marked","iart","icat","kst","kin","dop","pre","temy"].includes(cur().v)) render(true); }); }
+    KPK=d; }).catch(()=>{ KPK_ERR=true; KPK_P=null; }).then(posLoaded); }
+// Додати довантажені позиції до бази: пошук, перевірка посилань, статті, відступи. q=1 — позиція не з data.json
+function mergePos(list){ const add=list.filter(p=>!byId.has(String(p.i)));
+  add.forEach(p=>{ p.q=1; POS.push(p); byId.set(String(p.i),p); addIdx(p); p.r.forEach(a=>ARTC[a]=(ARTC[a]||0)+1); });
+  depMap(add).forEach((v,k)=>{ if(!DEP.has(k)) DEP.set(k,v); }); MARKED=POS.filter(p=>p.m||depBy(p)); Object.keys(ART_HIT).forEach(k=>delete ART_HIT[k]);
+  REF.forEach(r=>{ r.dec=refDec(r); }); N_REFP=REF.filter(r=>!r.dec).length; }
+function posLoaded(){
+  // не перемальовуємо поле пошуку, поки в ньому пишуть: оновлюємо лише результати
+  const a=document.activeElement, q=$("q"); if(q&&a===q){ $("results").innerHTML=resultsHTML(); return; }
+  if(a&&a.id==="kinq") return;
+  if(S.inst&&["home","pos","byart","arts","marked","iart","icat","kst","kin","dop","pre","temy","kkp","kkg"].includes(cur().v)) render(true); }
+/* ===== Кримінальний кодекс: kk.json (tools/kk_export.py) — решта позицій бази ВС за КК і поділ усіх таких позицій за розділами
+   й рубриками КК. KKR — рубрики {k, n: назва, a: статті, s: розділ, ps}, KKS — розділи {t, z: Загальна частина, a: рубрики, ps}. ===== */
+let KKD=null, KKD_ERR=false, KKD_P=null; const KKR=[], KKS=[];
+function loadKKD(){ if(KKD_P) return KKD_P; KKD_ERR=false;
+  return KKD_P=fetch("kk.json").then(r=>{ if(!r.ok) throw 0; return r.json(); }).then(d=>{
+    // стаття рубрики, якої бракує в полі статей позицій, що вже були в базі
+    const fix=()=>Object.entries(d.a).forEach(([i,l])=>{ const p=byId.get(i); if(p) l.forEach(a=>{ if(!p.r.includes(a)){ p.r.push(a); p._s+=" "+a.toLowerCase(); ARTC[a]=(ARTC[a]||0)+1; } }); });
+    const build=()=>{ fix(); mergePos(d.p); KKR.length=KKS.length=0;
+      d.g.forEach(([t,z,items],s)=>{ KKS.push({t,z:z==="z",a:[],ps:new Set()}); items.forEach(([k,n,a])=>{ const x={k,n,a,s,ps:[]}; KKR.push(x); KKS[s].a.push(x); }); });
+      Object.entries(d.i).forEach(([i,v])=>{ const p=byId.get(i); if(p) v.forEach(j=>{ KKR[j].ps.push(p); KKS[KKR[j].s].ps.add(p); }); });
+      KKD=d; };
+    // частина позицій за КК приходить із kpk.json, тому рахуємо після нього (навіть якщо він не завантажився)
+    return loadKPK().then(build); }).catch(()=>{ KKD_ERR=true; KKD_P=null; }).then(posLoaded); }
 
 const ARTN = {"111":"Державна зрада","111-1":"Колабораційна діяльність","438":"Воєнні злочини"};
 const PARTS = {"111-1":{
@@ -171,9 +189,18 @@ const quick=()=>QUICK_BY[S.inst]||QUICK_BY.sbu;
 const ART_HIT={};
 function artHit(n){ if(ART_HIT[n]) return ART_HIT[n];
   const e=n.replace("-","\\-"), rx=new RegExp("(?:ст\\.|статт\\S*)\\s*(?:\\d+(?:-\\d+)?(?:,\\s*|\\s+(?:і|та)\\s+))*"+e+"(?![\\d-])[^;]{0,40}?кк");
-  return ART_HIT[n]=POS.filter(p=>p.r.includes("ст. "+n+" КК")||rx.test(p._s)); }
+  return ART_HIT[n]=POS.filter(p=>p.r.includes("ст. "+n+" КК")||p._s.includes(n)&&rx.test(p._s)); }
 // Склади злочинів за органом: добірки позицій за статтями КК (рахуються із самої бази)
 const INST_CAT={
+  sbu:{t:"Злочини за підслідністю СБУ: позиції ВС",h:"Справи СБУ",g:[
+    ["Проти основ національної безпеки",[["109","Насильницька зміна конституційного ладу"],["110","Посягання на територіальну цілісність"],["110-2","Фінансування таких дій"],["111","Державна зрада"],["111-1","Колабораційна діяльність"],["111-2","Пособництво державі-агресору"],["113","Диверсія"],["114","Шпигунство"],["114-1","Перешкоджання діяльності ЗСУ"],["114-2","Поширення інформації про ЗСУ"]]],
+    ["Тероризм",[["258","Терористичний акт"],["258-3","Терористична організація"],["258-5","Фінансування тероризму"]]],
+    ["Мир, воєнні злочини",[["436","Пропаганда війни"],["436-2","Виправдовування агресії"],["437","Агресивна війна"],["438","Воєнні злочини"]]],
+    ["Інше",[["305","Контрабанда наркотиків"],["328","Розголошення державної таємниці"],["332","Незаконне переправлення осіб через кордон"],["359","Спеціальні технічні засоби"]]]]},
+  nabu:{t:"Корупційні та службові злочини: позиції ВС",h:"Корупційні та службові",g:[
+    ["Неправомірна вигода",[["368","Одержання неправомірної вигоди"],["368-2","Незаконне збагачення (у редакції до 2019 р.)"],["368-3","Підкуп службової особи приватного права"],["368-4","Підкуп особи, яка надає публічні послуги"],["368-5","Незаконне збагачення"],["369","Надання неправомірної вигоди"],["369-2","Зловживання впливом"]]],
+    ["Службові злочини",[["364","Зловживання владою"],["364-1","Зловживання повноваженнями в приватній сфері"],["365-2","Зловживання особами, які надають публічні послуги"],["366","Службове підроблення"],["367","Службова недбалість"]]],
+    ["Майно, бюджет, декларації",[["191","Привласнення, розтрата, заволодіння майном"],["209","Легалізація доходів"],["210","Нецільове використання бюджету"],["366-1","Декларування недостовірної інформації (до 2020 р.)"],["366-2","Декларування недостовірної інформації"],["366-3","Неподання декларації"]]]]},
   police:{t:"Загальнокримінальні злочини: позиції ВС",h:"Загальнокримінальні злочини",g:[
     ["Проти життя та здоров’я",[["115","Умисне вбивство"],["121","Тяжкі тілесні ушкодження"],["122","Середньої тяжкості тілесні ушкодження"],["125","Легкі тілесні ушкодження"],["126-1","Домашнє насильство"]]],
     ["Проти власності",[["185","Крадіжка"],["186","Грабіж"],["187","Розбій"],["189","Вимагання"],["190","Шахрайство"],["194","Знищення або пошкодження майна"]]],
@@ -191,17 +218,29 @@ const INST_CAT={
     ["Правоохоронці та судді",[["127","Катування"],["365","Перевищення влади або службових повноважень"],["371","Незаконне затримання"],["372","Притягнення завідомо невинного"],["373","Примушування давати показання"],["374","Порушення права на захист"],["375","Постановлення неправосудного рішення"]]],
     ["Службові злочини",[["364","Зловживання владою"],["366","Службове підроблення"],["367","Службова недбалість"]]]]},
 };
-function instCatBtn(){ if(S.inst==="nabu") return '<button class="row" data-a="topic" data-v="koruptsiini-zlochyny-pozytsii-vs" style="margin-bottom:10px;border-radius:12px;background:var(--card)"><span class="main"><span class="t">Корупційні та службові злочини: позиції ВС</span><div class="s">Ст. 191, 364, 366, 368, 369, 369-2 КК та суміжні</div></span><span class="chev">›</span></button>';
+function instCatBtn(){
   const c=INST_CAT[S.inst]; if(!c) return "";
   const arts=c.g.flatMap(g=>g[1]).filter(a=>artHit(a[0]).length), n=new Set(arts.flatMap(a=>artHit(a[0]))).size;
   return '<button class="row" data-a="go" data-v="icat" style="margin-bottom:10px;border-radius:12px;background:var(--card)"><span class="main"><span class="t">'+c.t+'</span><div class="s">Ст. '+[...arts].sort((x,y)=>artHit(y[0]).length-artHit(x[0]).length).slice(0,5).map(a=>a[0]).join(", ")+' КК та інші · позицій: '+n+'</div></span><span class="chev">›</span></button>'; }
 function vInstCat(){ const c=INST_CAT[S.inst]||INST_CAT.police;
-  return header(c.h,true)+'<div class="wrap"><p class="note" style="margin-top:0">Позиції ВС за статтями КК, які найчастіше трапляються в справах органу. Позицію зараховано до статті, якщо статтю названо в її тексті; одна позиція може бути в кількох статтях. База найповніша щодо справ СБУ та корупційних справ, тож за частиною статей позицій поки небагато.</p>'+
-   c.g.map(g=>{ const rows=g[1].filter(a=>artHit(a[0]).length); return rows.length?'<div class="sh">'+g[0]+'</div><div class="group">'+rows.map(a=>'<button class="row" data-a="iart" data-v="'+a[0]+'"><span class="main"><span class="t" style="font-size:15px">ст. '+a[0]+' КК · '+esc(a[1])+'</span></span><span class="v">'+artHit(a[0]).length+'</span><span class="chev">›</span></button>').join("")+'</div>':''; }).join("")+'</div>'; }
+  return header(c.h,true)+'<div class="wrap"><p class="note" style="margin-top:0">Позиції ВС за статтями КК, які найчастіше трапляються в справах органу. Позицію зараховано до статті, якщо статтю названо в її тексті; одна позиція може бути в кількох статтях. Тут усі позиції бази ВС'+(KKD?', зріз '+fd(KKD.cut):'')+': де їх мало, там ВС висловлювався рідко.</p>'+(KKD?'':kkWait())+
+   c.g.map(g=>{ const rows=g[1].filter(a=>artHit(a[0]).length); return rows.length?'<div class="sh">'+g[0]+'</div><div class="group">'+rows.map(a=>'<button class="row" data-a="iart" data-v="'+a[0]+'"><span class="main"><span class="t" style="font-size:15px">ст. '+a[0]+' КК · '+esc(a[1])+'</span></span><span class="v">'+artHit(a[0]).length+'</span><span class="chev">›</span></button>').join("")+'</div>':''; }).join("")+(KKD?'<div class="sh">Усі позиції за КК</div>'+kkRows():'')+'</div>'; }
 function vInstArt(n){ const a=(INST_CAT[S.inst]?INST_CAT[S.inst].g.flatMap(g=>g[1]):[]).find(x=>x[0]===n), list=byDate(artHit(n));
   return header("ст. "+n+" КК",true)+'<div class="wrap"><p class="note" style="margin-top:0">'+(a?esc(a[1])+' · ':'')+'позицій: '+list.length+'</p>'+listHTML(list,250)+'</div>'; }
 const pzn = n => { const a=n%10, b=n%100; return String(n).replace(/\B(?=(\d{3})+$)/g," ")+" "+(a===1&&b!==11?"позиція":a>1&&a<5&&(b<12||b>14)?"позиції":"позицій"); };
 const kpkWait = () => KPK_ERR?'<div class="alert a-warn"><b>Процесуальні позиції не завантажилися</b>Перевірте з’єднання і спробуйте ще раз.</div><div class="btns"><button class="btn ghost" data-a="kpkload">Спробувати ще раз</button></div>':(loadKPK(),'<p class="note" role="status">Завантажую процесуальні позиції…</p>');
+const kkWait = () => KKD_ERR?'<div class="alert a-warn"><b>Позиції за КК не завантажилися</b>Перевірте з’єднання і спробуйте ще раз.</div><div class="btns"><button class="btn ghost" data-a="kkload">Спробувати ще раз</button></div>':(loadKKD(),'<p class="note" role="status">Завантажую позиції за Кримінальним кодексом…</p>');
+const kkSum = z => { const u=new Set(); KKS.forEach(g=>{ if(g.z===z) g.ps.forEach(p=>u.add(p)); }); return u.size; };
+function kkRows(){ return KKD?'<div class="group">'+[["o","Злочини за розділами КК","Особлива частина: власність, життя і здоров’я, дорожній рух, службові, військові та інші"],["z","Загальна частина КК","Покарання і звільнення від нього, співучасть, необхідна оборона, давність, спецконфіскація"]].map(x=>'<button class="row" data-a="kkp" data-v="'+x[0]+'"><span class="main"><span class="t">'+x[1]+'</span><div class="s">'+x[2]+'</div></span><span class="v">'+kkSum(x[0]==="z")+'</span><span class="chev">›</span></button>').join("")+'</div>':kkWait(); }
+const KK_NOTE=' Поділ — за рубриками бази правових позицій ВС; одна позиція може бути в кількох розділах.';
+function vKkp(z){ const H=header(z==="z"?"Загальна частина КК":"Злочини за розділами КК",true)+'<div class="wrap">'; if(!KKD) return H+kkWait()+'</div>';
+  return H+'<p class="note" style="margin-top:0">'+pzn(kkSum(z==="z"))+' ВС.'+KK_NOTE+'</p><div class="group">'+KKS.map((g,i)=>g.z===(z==="z")&&g.ps.size?'<button class="row" data-a="'+(g.a.filter(x=>x.ps.length).length>1?'kkg" data-v="'+i:'kin" data-v="'+g.a.find(x=>x.ps.length).k)+'"><span class="main"><span class="t" style="font-size:15px">'+esc(g.t)+'</span></span><span class="v">'+g.ps.size+'</span><span class="chev">›</span></button>':'').join("")+'</div></div>'; }
+function vKkg(i){ if(!KKD) return header("Кримінальний кодекс",true)+'<div class="wrap">'+kkWait()+'</div>';
+  const g=KKS[i]||KKS[0];
+  return header(g.t,true)+'<div class="wrap"><p class="note" style="margin-top:0">'+pzn(g.ps.size)+' ВС.'+KK_NOTE+'</p><div class="group">'+
+    g.a.filter(x=>x.ps.length).map(x=>'<button class="row" data-a="kin" data-v="'+x.k+'"><span class="main"><span class="t" style="font-size:15px">'+esc(cut(x.n,120))+'</span>'+(x.a?'<div class="s">ст. '+esc(x.a)+' КК</div>':'')+'</span><span class="v">'+x.ps.length+'</span><span class="chev">›</span></button>').join("")+'</div></div>'; }
+// Рубрика за ключем: «k…» — рубрика КК, інші — інститут КПК
+const kinOf = k => /^k\d+$/.test(k)?KKR.find(y=>y.k===k)||KKR[0]:KIN.find(y=>y.k===k)||KIN[0];
 const dopRow = () => '<button class="row" data-a="dop" data-v="||"><span class="main"><span class="t">Чи встоїть доказ</span><div class="s">Слідча дія і порушення: коли ВС визнавав докази недопустимими, а коли ні</div></span>'+(KPK?'<span class="v">'+Object.keys(KPK.x).length+'</span>':'')+'<span class="chev">›</span></button>';
 const temyRow = () => '<button class="row" data-a="go" data-v="temy"><span class="main"><span class="t">Тематичні добірки</span><div class="s">Воєнний стан, практика у вироках СБУ, окремі думки, міжнародне співробітництво</div></span><span class="v">'+TOP.filter(t=>t.r==="Процес").length+'</span><span class="chev">›</span></button>';
 const kstRows = () => KST.map((g,i)=>'<button class="row" data-a="kst" data-v="'+i+'"><span class="main"><span class="t" style="font-size:15px">'+esc(g.t)+'</span></span><span class="v">'+g.ps.size+'</span><span class="chev">›</span></button>').join("");
@@ -211,9 +250,10 @@ function vKst(i){ if(!KPK) return header("Кримінальний процес"
   const g=KST[i]||KST[0];
   return header(g.t,true)+'<div class="wrap"><p class="note" style="margin-top:0">'+pzn(g.ps.size)+' ВС. Поділ — за рубриками бази правових позицій ВС; одна позиція може бути в кількох розділах.</p><div class="group">'+
     g.a.filter(x=>x.ps.length).map(x=>'<button class="row" data-a="kin" data-v="'+x.k+'"><span class="main"><span class="t" style="font-size:15px">'+esc(x.n)+'</span></span><span class="v">'+x.ps.length+'</span><span class="chev">›</span></button>').join("")+'</div></div>'; }
-function vKin(k){ if(!KPK) return header("Кримінальний процес",true)+'<div class="wrap">'+kpkWait()+'</div>';
-  const x=KIN.find(y=>y.k===k)||KIN[0], f=(S.kinQ||{})[k]||"", l=byDate(x.ps), m=kinFind(l,f);
-  return header(x.n,true)+'<div class="wrap"><p class="note" style="margin-top:0">'+pzn(l.length)+' ВС, від найновіших</p>'+
+function vKin(k){ const kk=/^k\d+$/.test(k);
+  if(kk?!KKD:!KPK) return header(kk?"Кримінальний кодекс":"Кримінальний процес",true)+'<div class="wrap">'+(kk?kkWait():kpkWait())+'</div>';
+  const x=kinOf(k), f=(S.kinQ||{})[k]||"", l=byDate(x.ps), m=kinFind(l,f);
+  return header(!kk?x.n:x.a&&x.a.length<=22?"Ст. "+x.a+" КК":x.a||x.n.length>40?KKS[x.s].t:x.n,true)+'<div class="wrap"><p class="note" style="margin-top:0">'+(kk&&x.a?esc(x.n)+(x.a.length>22?' (ст. '+esc(x.a)+' КК)':'')+' · ':'')+pzn(l.length)+' ВС, від найновіших</p>'+
     (l.length>15?'<input class="search" id="kinq" data-k="'+k+'" type="search" placeholder="Пошук у цьому розділі" aria-label="Пошук у цьому розділі" value="'+esc(f)+'" autocomplete="off">':'')+
     '<div id="kinres">'+kinList(m)+'</div></div>'; }
 const kinFind = (l,q) => { const t=words(q); return l.filter(p=>t.every(w=>hasW(p._s,w))); };
@@ -240,7 +280,8 @@ function resultsHTML(){
   if(q){ const r=search(q); return '<div class="sh">Знайдено: '+r.length+'</div>'+(r.length?listHTML(r,40):'<p class="note">У базі немає позицій за цим запитом. Це не означає, що їх немає в практиці ВС: перевірте в ЄДРСР або змініть запит.</p>'); }
   const fresh=[...POS].sort((a,b)=>(b.a||"").localeCompare(a.a||"")).slice(0,5);
   return '<p class="note" style="margin-top:2px">'+pzn(POS.length)+' ККС ВС і Великої Палати ВС · '+N_TH+' із короткою тезою бази · зріз '+CUT+'</p>'+
-    '<div class="sh">Склади злочинів</div><div class="group">'+topicRows("Склади")+'</div>'+
+    '<div class="sh">Кримінальний кодекс</div>'+kkRows()+
+    '<div class="sh">Склади злочинів: добірки LEX_K</div><div class="group">'+topicRows("Склади")+'</div>'+
     '<div class="sh">Кримінальний процес</div>'+procRows()+
     '<div class="sh">Інші добірки</div><div class="group"><button class="row" data-a="go" data-v="arts"><span class="main"><span class="t">Усі статті КК і КПК</span><div class="s">'+Object.keys(ARTC).length+' статей</div></span><span class="chev">›</span></button>'+
     '<button class="row" data-a="go" data-v="marked"><span class="main"><span class="t">Відступи та зміни позицій</span><div class="s">Позначки бази правових позицій ВС</div></span><span class="v">'+MARKED.length+'</span><span class="chev">›</span></button>'+
@@ -285,7 +326,7 @@ const CITN = (()=>{ const m=new Map(); Object.entries((D.g&&D.g.citall)||{}).for
 function applyBlock(p){
   const cs=[...new Set(p.d.map(d=>d[2]).concat(p.k||[]).filter(Boolean).map(c=>nc(c).replace(/-к$/,"")))];
   const all=[...new Set(cs.flatMap(c=>CITN.get(c)||[]))].sort((a,b)=>{const da=GS.V[a][1].split(".").reverse().join(""),db=GS.V[b][1].split(".").reverse().join("");return db.localeCompare(da);});
-  if(!all.length&&p.q) return ""; // для позицій з kpk.json посилання у вироках ще не рахували
+  if(!all.length&&p.q) return ""; // для позицій з kpk.json і kk.json посилання у вироках ще не рахували
   if(!all.length) return '<div class="sh">Посилання у вироках СБУ</div><div class="group"><div class="pad" style="font-size:14px;color:var(--hint)">У вироках за підслідністю СБУ (з '+GS.from+') посилань на '+(cs.length>1?'справи':'справу')+' цієї позиції не знайдено.</div></div>';
   const g=S.reg, idx=all.filter(vi=>inReg(vi,g)), byReg={}; all.forEach(vi=>{const r=GS.C[GS.V[vi][3]][1]; byReg[r]=(byReg[r]||0)+1;});
   const id="cit|"+p.i, open=S.sv===id, top=Object.entries(byReg).sort((a,b)=>b[1]-a[1]).slice(0,5);
@@ -328,7 +369,7 @@ function citeBlock(p){
   const c=cs.map(x=>KKC.get(x)).filter(Boolean).sort((a,b)=>b.n-a.n)[0];
   const T={K:"Постанова ККС",V:"Постанова Великої Палати",k:"Окрема думка (ККС)",v:"Окрема думка (ВП)"};
   let h='<div class="sh">Як ККС застосовує позицію</div><div class="group">';
-  if(!c&&p.q) return ""; // справи позицій з kpk.json могли ще не потрапити до kks-cites.txt: мовчимо, а не пишемо «не знайдено»
+  if(!c&&p.q) return ""; // справи позицій з kpk.json і kk.json могли ще не потрапити до kks-cites.txt: мовчимо, а не пишемо «не знайдено»
   if(!c) return h+'<div class="pad"><p class="body" style="margin:0">Пізніших постанов ККС чи Великої Палати, що посилаються на справу № '+esc(cs[0])+', у відкритих даних ДСА (по '+fd(KKC_CUT)+') не знайдено.</p></div></div>';
   h+='<div class="pad"><p class="body" style="margin:0"><b>'+c.n+'</b> '+(c.n%10===1&&c.n%100!==11?'постанова посилається':c.n%10>=2&&c.n%10<=4&&(c.n%100<12||c.n%100>14)?'постанови посилаються':'постанов посилаються')+' на справу № '+esc(cs[0])+(c.n>1?' — з '+fd(c.first)+' до '+fd(c.last):' — '+fd(c.last))+'.</p></div>'+
     c.docs.slice().reverse().slice(0,3).map(x=>'<a class="row" href="https://reyestr.court.gov.ua/Review/'+x[0]+'" target="_blank" rel="noopener"><span class="main"><span class="t" style="font-size:15px">'+T[x[2]]+' від '+fd(x[1])+'</span></span><span class="chev">↗</span></a>').join("")+'</div>';
@@ -336,7 +377,7 @@ function citeBlock(p){
   return h+'<p class="note">Пораховано посилання на номер справи в повних текстах постанов і окремих думок ККС і ВП з 2018 р. (відкриті дані ДСА, по '+fd(KKC_CUT)+'). Посилання на справу не завжди означає застосування саме цього висновку.</p>';
 }
 function vPos(id){
-  const p=P(id); if(!p) return header("Позиція № "+id,true)+'<div class="wrap">'+(KPK?'<p class="note">Такої позиції в застосунку немає.</p>':kpkWait())+'</div>';
+  const p=P(id); if(!p) return header("Позиція № "+id,true)+'<div class="wrap">'+(!KPK?kpkWait():!KKD?kkWait():'<p class="note">Такої позиції в застосунку немає.</p>')+'</div>';
   const long=p.x.length>700, open=S.full[p.i]||!long;
   let h=header(p.src?"З огляду ККС":"Позиція № "+p.i,true)+'<div class="wrap">';
   if(p.src) h+='<div class="alert a-info"><b>Позиції немає в базі правових позицій ВС</b>Висновок узято з видання: '+esc(p.src)+'. Перш ніж посилатися, звірте з повним текстом постанови в ЄДРСР.</div>';
@@ -810,7 +851,7 @@ function vCheck(){
    '<p class="note">'+(KKX?'Номери звірено з переліком усіх постанов і окремих думок ККС і Великої Палати ВС у кримінальних справах з 2018 р. ('+KKX.size+' справ, відкриті дані ДСА, по '+fd(KKX_CUT)+') і з позиціями бази.':KKX_ERR?'Перелік постанов ККС не завантажився, тому номери звірено лише з позиціями бази ('+caseIdx.size+' справ): «немає в базі» трапляється й для справжніх постанов.':'Номери звіряються з переліком усіх постанов ККС і Великої Палати з 2018 р. і з позиціями бази.')+' Чи містить постанова саме той висновок, застосунок не перевіряє.</p></div>';
 }
 function vAbout(){
-  const rows=[["Позиції","Офіційні правові позиції ККС ВС і Великої Палати ВС у кримінальних справах: "+pzn(POS.length)+". Процесуальні (КПК) — усі, що є в базі правових позицій ВС"+(KPK?" на "+fd(KPK.cut):"")+"; решта — ті, на які посилаються статті бази LEX_K."],["Тези","Короткий виклад позиції з бази LEX_K. Офіційний текст завжди показано поруч."],["Посилання","Кожна позиція веде на текст рішення в ЄДРСР."],["Відступи","Показано позначки бази правових позицій ВС: «з відступом» і «змінена»."],["Покарання і регіони","Вироки за підслідністю СБУ (ч. 2 ст. 216 КПК) з "+GS.from+": відкриті дані ДСА, ліцензія CC BY. Повторні публікації одного вироку відкинуто. Розбір резолютивної частини автоматичний, кожен вирок має посилання на ЄДРСР."],["Ст. 111 за округами","Вироки 2024–2026 рр. за апеляційними округами. Сумщину звірено вручну. Київ і Київська область, Одеська, Дніпропетровська, Харківська області — тексти з відкритих даних ДСА; звірені вручну округи позначено, решта — автоматичний розбір."],["Досудове","Питання досудового розслідування у справах СБУ з ключовими позиціями ВС; що ВС не вирішував — висновок бази LEX_K."],["Посилання у вироках","У картці позиції — вироки за підслідністю СБУ, у яких розпізнано номер справи, на якій стоїть позиція. Посилання не означає застосування висновку."],["Судді","Пошуку, фільтрів і статистики за суддями немає."],["Ваші запити","Пошук і перевірка працюють на пристрої, нічого не надсилається."]];
+  const rows=[["Позиції","Офіційні правові позиції ККС ВС і Великої Палати ВС у кримінальних справах: "+pzn(POS.length)+". Це всі позиції за КК і чинним КПК, що є в базі правових позицій ВС"+(KKD?" на "+fd(KKD.cut):KPK?" на "+fd(KPK.cut):"")+"."],["Тези","Короткий виклад позиції з бази LEX_K. Офіційний текст завжди показано поруч."],["Посилання","Кожна позиція веде на текст рішення в ЄДРСР."],["Відступи","Показано позначки бази правових позицій ВС: «з відступом» і «змінена»."],["Покарання і регіони","Вироки за підслідністю СБУ (ч. 2 ст. 216 КПК) з "+GS.from+": відкриті дані ДСА, ліцензія CC BY. Повторні публікації одного вироку відкинуто. Розбір резолютивної частини автоматичний, кожен вирок має посилання на ЄДРСР."],["Ст. 111 за округами","Вироки 2024–2026 рр. за апеляційними округами. Сумщину звірено вручну. Київ і Київська область, Одеська, Дніпропетровська, Харківська області — тексти з відкритих даних ДСА; звірені вручну округи позначено, решта — автоматичний розбір."],["Досудове","Питання досудового розслідування у справах СБУ з ключовими позиціями ВС; що ВС не вирішував — висновок бази LEX_K."],["Посилання у вироках","У картці позиції — вироки за підслідністю СБУ, у яких розпізнано номер справи, на якій стоїть позиція. Посилання не означає застосування висновку."],["Судді","Пошуку, фільтрів і статистики за суддями немає."],["Ваші запити","Пошук і перевірка працюють на пристрої, нічого не надсилається."]];
   return header("Про дані",true)+'<div class="wrap"><div class="group">'+rows.map(r=>'<div class="row"><span class="main"><span class="t">'+r[0]+'</span><div class="s" style="font-size:14px">'+r[1]+'</div></span></div>').join("")+'</div><p class="note">Зріз бази: '+CUT+'.</p></div>';
 }
 
@@ -916,6 +957,8 @@ function view(t){
   if(t.v==="topic") return vTopic(t.p);
   if(t.v==="temy") return vTemy();
   if(t.v==="kst") return vKst(t.p);
+  if(t.v==="kkp") return vKkp(t.p);
+  if(t.v==="kkg") return vKkg(t.p);
   if(t.v==="kin") return vKin(t.p);
   if(t.v==="dop") return vDop(t.p);
   if(t.v==="icat") return vInstCat();
@@ -972,9 +1015,10 @@ document.addEventListener("click",e=>{
   else if(a==="tabgo"){ S.tab=v; S.stacks[v]=[{v:"home"}]; render(); }
   else if(a==="topicgo"){ S.tab="positions"; S.stacks.positions=[{v:"home"},{v:"topic",p:v}]; render(); }
   else if(a==="back"){ goBack(); }
-  else if(a==="topic"||a==="kst"||a==="kin"||a==="dop") push(a,v);
+  else if(a==="topic"||a==="kst"||a==="kin"||a==="kkp"||a==="kkg"||a==="dop") push(a,v);
   else if(a==="dop0"){ cur().p=v; render(true); }
   else if(a==="kpkload"){ KPK_ERR=false; render(true); }
+  else if(a==="kkload"){ KKD_ERR=false; render(true); }
   else if(a==="kas") push("kas",v);
   else if(a==="byart") push("byart",v);
   else if(a==="pos"){ S.posD="all"; push("pos",v); }
@@ -1029,7 +1073,7 @@ document.addEventListener("click",e=>{
   else if(a==="copy"){ const txt=cite(P(v)), done=()=>toast("Скопійовано: "+txt);
     try{ navigator.clipboard.writeText(txt).then(done,()=>toast(txt)); }catch(_){ toast(txt); } }
   else if(a==="runcheck"){ const txt=$("doc").value; S.docText=txt;
-    if((!KKX&&!KKX_ERR)||(!KPK&&!KPK_ERR)){ toast("Завантажую перелік постанов ККС…"); Promise.all([loadKKX(),loadKPK()]).then(()=>{ const b=document.querySelector('[data-a="runcheck"]'); if(b) b.click(); }); return; }
+    if((!KKX&&!KKX_ERR)||(!KPK&&!KPK_ERR)||(!KKD&&!KKD_ERR)){ toast("Завантажую перелік постанов ККС…"); Promise.all([loadKKX(),loadKPK(),loadKKD()]).then(()=>{ const b=document.querySelector('[data-a="runcheck"]'); if(b) b.click(); }); return; }
     const seen=new Set(), out=[];
     const iso=(d,m,y)=>y+"-"+String(m).padStart(2,"0")+"-"+String(d).padStart(2,"0");
     for(const m of txt.matchAll(/(\d{1,4}\/\d{1,6}\/\d{2}(?:-к)?)(?![\d\/])/gi)){ const raw=m[1], k0=nc(raw).replace(/-к$/,""); if(seen.has(k0)) continue; seen.add(k0);
@@ -1046,13 +1090,13 @@ document.addEventListener("click",e=>{
     S.check=out; render(true); }
 });
 document.addEventListener("input",e=>{ if(e.target.id==="q"){ S.q=e.target.value; $("results").innerHTML=resultsHTML(); }
-  if(e.target.id==="kinq"){ const k=e.target.dataset.k; (S.kinQ=S.kinQ||{})[k]=e.target.value; $("kinres").innerHTML=kinList(kinFind(byDate(KIN.find(x=>x.k===k).ps),e.target.value)); } });
+  if(e.target.id==="kinq"){ const k=e.target.dataset.k; (S.kinQ=S.kinQ||{})[k]=e.target.value; $("kinres").innerHTML=kinList(kinFind(byDate(kinOf(k).ps),e.target.value)); } });
 document.addEventListener("change",e=>{ if(e.target.id==="dopa"||e.target.id==="dopw"){ const c=String(cur().p||"||").split("|"); c[e.target.id==="dopa"?0:1]=e.target.value; cur().p=[c[0],c[1]||"",""].join("|"); render(true); }
   if(e.target.id==="dsel"){ S.district=e.target.value; save(); render(true); } if(e.target.id==="pzart"){ S.pg={}; S.pzOpen=null; comboSet(pzKey(pzParse(cur().p).o,e.target.value)); } if(e.target.id==="rsel"){ S.reg=e.target.value; if(S.reg2===S.reg) S.reg2=""; S.sv=null; S.pg={}; save(); render(true); } if(e.target.id==="rsel2"){ S.reg2=e.target.value; save(); render(true); } });
 function fromHash(){ const h=location.hash.slice(1); if(S.stacks[h]&&h!==S.tab){ S.tab=h; render(); } }
 window.addEventListener("hashchange",fromHash);
 const h0=location.hash.slice(1); if(S.stacks[h0]) S.tab=h0;
-render(); setTimeout(loadKPK,0);
+render(); setTimeout(()=>{ loadKPK(); loadKKD(); },0);
 
 /* Telegram Mini App: тема, розгортання, системна кнопка «Назад». Поза Telegram нічого не робить. */
 (function(){

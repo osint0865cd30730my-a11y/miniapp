@@ -94,6 +94,20 @@ def clean(s: str) -> str:
     return re.sub(r"\n\s*\n+", "\n\n", s).strip()
 
 
+_INDEX = {}
+
+
+def by_id(i: str) -> tuple:
+    """(справа, дата) за id ЄДРСР з kks-index.txt (відкриті дані ДСА). У базі ВС для багатьох рішень немає номера справи,
+    а дата в назві часом на день раніша за справжню."""
+    if not _INDEX:
+        for line in (ROOT / "kks-index.txt").read_text(encoding="utf-8").splitlines():
+            if line and not line.startswith("#"):
+                case, d, ident, _ = line.split("|")
+                _INDEX[ident] = (case if re.fullmatch(r"\d+/\d+/\d+(-\w+)?", case) else "", f"{d[:4]}-{d[4:6]}-{d[6:]}")
+    return _INDEX.get(i, ("", ""))
+
+
 def doc(x: dict) -> list:
     """[вид, дата, справа, id ЄДРСР] — як у позицій data.json"""
     t = (x.get("title") or "").strip()
@@ -105,8 +119,11 @@ def doc(x: dict) -> list:
         date = (dt.datetime.fromisoformat(x["adjudication_date"].replace("Z", "+00:00")) + dt.timedelta(hours=5)).date().isoformat()
     case = m.group(3).strip() if m else ""
     kind = (m.group(1) if m else t.split(",")[0]).strip()
+    known, real = by_id(str(x.get("doc_id") or ""))
+    if real:
+        date = real
     return [kind if re.match(r"(Постанова|Ухвала|Рішення|Вирок|Висновок)", kind) else "Рішення", date,
-            case if re.search(r"\d+/\d+/\d+", case) else "", str(x.get("doc_id") or "")]
+            case if re.search(r"\d+/\d+/\d+", case) else known, str(x.get("doc_id") or "")]
 
 
 def main(src: str) -> int:
