@@ -1,0 +1,8 @@
+LEXK.xcodeproj/
+LEXK/web/
+LEXKWidget/widget.json
+LEXK/Info.plist
+LEXKWidget/Info.plist
+build/
+*.xcuserstate
+xcuserdata/

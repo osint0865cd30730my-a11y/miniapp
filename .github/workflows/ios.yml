@@ -1,21 +1,130 @@
 name: LEX_K iOS
+# Збирає застосунок для iPhone з теки ios/ і перевіряє його в симуляторі.
+# Надсилання в TestFlight — лише вручну (Run workflow) і лише коли додано секрети Apple: див. ios/README.md.
 on:
   push:
     branches: ['claude/**']
     paths: ['ios/**', 'tools/build_ios.py', '.github/workflows/ios.yml']
   workflow_dispatch:
+    inputs:
+      testflight:
+        description: Надіслати збірку в TestFlight
+        type: boolean
+        default: false
 permissions:
   contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
-    runs-on: macos-26
+    name: Збирання і симулятор
+    runs-on: macos-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Toolchain
+      - name: Середовище
         run: |
           sw_vers
           xcodebuild -version
-          ls /Applications | grep -i xcode
-          which xcodegen || true
-          xcrun simctl list devices available | grep -i iphone | head -20
-          echo "::notice title=toolchain::$(xcodebuild -version | tr '\n' ' ') $(ls /Applications | grep -i xcode | tr '\n' ' ') xcodegen=$(which xcodegen || echo none)"
+          python3 --version
+      - name: Вебчастина
+        run: python3 tools/build_ios.py
+      - name: Проєкт Xcode
+        run: |
+          which xcodegen || brew install xcodegen
+          cd ios && xcodegen generate
+      - name: Збирання для симулятора
+        run: |
+          cd ios
+          set +e
+          xcodebuild -project LEXK.xcodeproj -scheme LEXK -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO build > build.log 2>&1
+          rc=$?
+          grep -E "(error|warning):|BUILD (SUCCEEDED|FAILED)" build.log | sed "s#$PWD/##" | sort -u | head -200
+          [ $rc -eq 0 ] || tail -40 build.log
+          exit $rc
+      - name: Запуск у симуляторі
+        run: |
+          set -e
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          d = json.load(sys.stdin)['devices']
+          c = [x for k, v in sorted(d.items()) if 'iOS' in k for x in v if x['name'].startswith('iPhone')]
+          pick = [x for x in c if 'Pro Max' in x['name']] or c
+          print(pick[-1]['udid'])")
+          xcrun simctl list devices available | grep "$UDID"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+          xcrun simctl install "$UDID" ios/build/Build/Products/Debug-iphonesimulator/LEXK.app
+          mkdir -p shots
+          code() { python3 -c "import base64,json,sys; print('s-'+base64.urlsafe_b64encode(json.dumps(json.loads(sys.argv[1]),separators=(',',':')).encode()).decode().rstrip('='))" "$1"; }
+          shot() { sleep "${2:-5}"; xcrun simctl io "$UDID" screenshot "shots/$1.png"; }
+          xcrun simctl launch "$UDID" app.lexk.praktyka
+          shot 01-start 20
+          xcrun simctl openurl "$UDID" "lexk://open/$(code '{"i":"sbu","t":"positions","s":[]}')"; shot 02-positions
+          xcrun simctl openurl "$UDID" "lexk://open/pos-15734"; shot 03-position 6
+          xcrun simctl openurl "$UDID" "lexk://open/$(code '{"i":"sbu","t":"sentencing","s":[]}')"; shot 04-sentencing
+          xcrun simctl openurl "$UDID" "lexk://open/$(code '{"i":"sbu","t":"regions","s":[]}')"; shot 05-regions
+          xcrun simctl openurl "$UDID" "lexk://open/$(code '{"i":"sbu","t":"pretrial","s":[]}')"; shot 06-pretrial
+          xcrun simctl openurl "$UDID" "lexk://open/check"; shot 07-check
+          xcrun simctl openurl "$UDID" "lexk://open/$(code '{"i":"sbu","t":"more","s":[]}')"; shot 08-more
+          xcrun simctl openurl "$UDID" "lexk://open/$(code '{"i":"sbu","t":"more","s":[["about"]]}')"; shot 09-about
+          xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate 'process == "LEXK"' 2>/dev/null | grep -iE "error|fault|crash|exception" | head -40 || true
+          ls -la shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lexk-ios
+          path: |
+            shots
+            ios/build.log
+          retention-days: 14
+
+  testflight:
+    name: TestFlight
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.testflight
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Секрети Apple
+        run: |
+          for v in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 APPLE_TEAM_ID; do
+            [ -n "${!v}" ] || { echo "::error::Немає секрету $v: див. ios/README.md"; exit 1; }
+          done
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8"
+      - name: Вебчастина і проєкт
+        run: |
+          python3 tools/build_ios.py
+          which xcodegen || brew install xcodegen
+          cd ios && xcodegen generate
+      - name: Архів
+        run: |
+          cd ios
+          xcodebuild -project LEXK.xcodeproj -scheme LEXK -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath build/LEXK.xcarchive \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            archive | tail -40
+      - name: Надсилання в App Store Connect
+        run: |
+          cd ios
+          xcodebuild -exportArchive -archivePath build/LEXK.xcarchive -exportPath build/export \
+            -exportOptionsPlist ExportOptions.plist -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" | tail -40
+      - name: Прибрати ключ
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"
