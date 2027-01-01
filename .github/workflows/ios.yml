@@ -72,8 +72,19 @@ jobs:
           xcrun simctl openurl "$UDID" "lexk://open/check"; shot 07-check
           xcrun simctl openurl "$UDID" "lexk://open/$(code '{"i":"sbu","t":"more","s":[]}')"; shot 08-more
           xcrun simctl openurl "$UDID" "lexk://open/$(code '{"i":"sbu","t":"more","s":[["about"]]}')"; shot 09-about
-          xcrun simctl spawn "$UDID" log show --last 3m --style compact --predicate 'process == "LEXK"' 2>/dev/null | grep -iE "error|fault|crash|exception" | head -40 || true
+          xcrun simctl spawn "$UDID" log show --last 4m --style compact --predicate 'process == "LEXK" AND messageType >= 16' 2>/dev/null | cut -c1-300 | tail -25 || true
           ls -la shots
+      - name: Зменшені знімки в журнал
+        # Повні знімки — в артефакті lexk-ios; зменшені друкуються в журнал, щоб їх можна було переглянути без завантаження артефакту.
+        run: |
+          mkdir -p small
+          for f in shots/*.png; do
+            n=$(basename "$f" .png)
+            sips -Z 1100 -s format jpeg -s formatOptions 55 "$f" --out "small/$n.jpg" >/dev/null
+            echo "SHOT-BEGIN $n"
+            base64 -i "small/$n.jpg" | fold -w 4000
+            echo "SHOT-END $n"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
