@@ -6,6 +6,7 @@
  *   BOT_TOKEN       секрет: токен від BotFather (єдине обов'язкове)
  *   WEBHOOK_SECRET  необов'язково; без нього секрет вебхука виводиться з токена
  *   DATA_URL        необов'язково; за замовчуванням bot.json поряд із застосунком
+ *   MORE_URL        необов'язково; за замовчуванням bot-more.json — решта позицій бази ВС за КК і КПК
  *
  * Прив'язки (Settings → Bindings):
  *   SUBS            KV-сховище для сповіщень (підписки на запити й переглянуті позиції).
@@ -36,6 +37,7 @@ const APP_LINK = "https://t.me/lexa_praktyka_bot/praktyka";
 const COVER_URL = APP_BASE + "cover.png?v=" + APP_VERSION;
 const THUMB_URL = APP_BASE + "thumb.png?v=" + APP_VERSION; // знак «L.» у списку inline-результатів
 const DEFAULT_DATA_URL = APP_BASE + "bot.json";
+const DEFAULT_MORE_URL = APP_BASE + "bot-more.json"; // окремо від bot.json: той читають ще й віджети iPhone (до 4 МБ)
 const EDRSR = "https://reyestr.court.gov.ua/Review/";
 const CHAT_PAGE = 5;
 const MAX_SUBS = 10;        // скільки запитів може відстежувати один користувач
@@ -48,16 +50,34 @@ const INLINE_PAGE = 20;
 let DATA = null;          // { e, p: [...] } з підготовленими полями
 let DATA_AT = 0;
 const DATA_TTL = 60 * 60 * 1000;
+const MORE_RETRY = 5 * 60 * 1000; // якщо bot-more.json не завантажився, пробуємо знову через 5 хвилин
+
+// Решта позицій ВС (bot-more.json). Без них бот працює на bot.json, тому помилка тут не зупиняє відповідь.
+async function loadMore(env) {
+  try {
+    const res = await fetch(env.MORE_URL || DEFAULT_MORE_URL, { cf: { cacheTtl: 3600, cacheEverything: true } });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    return (await res.json()).p;
+  } catch (e) {
+    console.log("bot-more.json: " + (e && e.message || e));
+    return null;
+  }
+}
 
 async function loadData(env) {
-  if (DATA && Date.now() - DATA_AT < DATA_TTL) return DATA;
+  if (DATA && Date.now() - DATA_AT < (DATA.more ? DATA_TTL : MORE_RETRY)) return DATA;
   const url = env.DATA_URL || DEFAULT_DATA_URL;
-  const res = await fetch(url, { cf: { cacheTtl: 3600, cacheEverything: true } });
+  const [res, more] = await Promise.all([fetch(url, { cf: { cacheTtl: 3600, cacheEverything: true } }), loadMore(env)]);
   if (!res.ok) {
     if (DATA) return DATA; // лишаємо старі дані, якщо Pages тимчасово недоступні
     throw new Error("bot.json: HTTP " + res.status);
   }
   const raw = await res.json();
+  raw.more = !!more;
+  if (more) {
+    const have = new Set(raw.p.map(p => p.i)); // позиція могла щойно перейти до bot.json, а копія bot-more.json ще стара
+    for (const p of more) if (!have.has(p.i)) { p.q = 1; raw.p.push(p); }
+  }
   for (const p of raw.p) prepare(p);
   DATA = raw;
   DATA_AT = Date.now();
@@ -68,13 +88,13 @@ const norm = s => String(s || "")
   .toLowerCase()
   .replace(/[’ʼ`']/g, "'")
   .replace(/ё/g, "е")
-  .replace(/\s+/g, " ");
+  .replace(/[^\S ]\s*| \s+/g, " "); // те саме, що /\s+/, але без заміни кожного звичайного пробілу (швидше)
 
 function prepare(p) {
   const cases = p.d.map(d => d[2]).concat(p.k || []).filter(Boolean);
   p._head = norm(p.h + " " + p.t);
-  p._text = norm(p.h + " " + p.t + " " + p.x); // без тегів: для текстових згадок статей
-  p._all = norm(p.h + " " + p.t + " " + p.x + " " + p.r.join(" ") + " " + cases.join(" "));
+  p._text = p._head + " " + norm(p.x); // без тегів: для текстових згадок статей
+  p._all = p._text + " " + norm(p.r.join(" ") + " " + cases.join(" "));
   p._cases = cases.map(caseKey);
   // статті-теги: "ст. 111-1 КК" → {n:"111-1", code:"кк"}
   p._arts = p.r.map(a => {
@@ -635,7 +655,9 @@ async function putSubs(env, chatId, list) {
 const NO_SUBS_STORE = "Сповіщення ще не ввімкнено на сервері бота. Пошук працює як завжди.";
 
 // Що бот уже бачив: {номер позиції: позначка}. Новим вважається те, чого тут немає, або позиція з новою позначкою.
-const seenMap = data => Object.fromEntries(data.p.map(p => [p.i, p.m || ""]));
+// Позначка _more: решту позицій (bot-more.json) бот уже запам'ятав. Попередній перелік зберігаємо (prev), щоб разова
+// невдача із завантаженням bot-more.json не зробила назавтра всі ці позиції «новими».
+const seenMap = (data, prev) => ({ ...prev, ...Object.fromEntries(data.p.map(p => [p.i, p.m || ""])), ...(data.more ? { _more: 1 } : {}) });
 async function ensureSeen(env, data) {
   if (!(await env.SUBS.get("seen"))) await env.SUBS.put("seen", JSON.stringify(seenMap(data)));
 }
@@ -698,8 +720,10 @@ async function digest(env) {
   const data = await loadData(env);
   const seen = await env.SUBS.get("seen", "json");
   if (!seen) { await env.SUBS.put("seen", JSON.stringify(seenMap(data))); return { init: data.p.length }; }
-  const fresh = data.p.filter(p => !(p.i in seen) || (p.m && seen[p.i] !== p.m));
-  await env.SUBS.put("seen", JSON.stringify(seenMap(data)));
+  // перше завантаження bot-more.json: ці позиції давно є в базі ВС, тож лише запам'ятовуємо їх і нікому не надсилаємо
+  const first = !seen._more;
+  const fresh = data.p.filter(p => p.q && first ? false : !(p.i in seen) || (p.m && seen[p.i] !== p.m));
+  await env.SUBS.put("seen", JSON.stringify(seenMap(data, seen)));
   if (!fresh.length) return { fresh: 0 };
   const sub = { e: data.e, p: fresh };
   // нові позиції «з відступом»: від висновків у яких справах відступили (номери справ поруч зі словом «відступ»)
@@ -1384,7 +1408,7 @@ export default {
         ],
       });
       let dataInfo;
-      try { const d = await loadData(env); dataInfo = d.p.length + " позицій, зріз " + d.e; }
+      try { const d = await loadData(env); dataInfo = d.p.length + " позицій, зріз " + d.e + (d.more ? "" : " (bot-more.json не завантажено)"); }
       catch (e) { dataInfo = "дані не завантажено: " + e.message; }
       return Response.json({ webhook: hook.ok, commands: cmds.ok, data: dataInfo, notifications: !!env.SUBS,
         channel: env.CHANNEL ? (chReady(env) ? "чернетки власникові, публікація після схвалення" : "бракує OWNER_ID або сховища SUBS") : undefined, error: hook.ok ? undefined : hook.description });

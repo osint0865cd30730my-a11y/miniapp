@@ -167,12 +167,13 @@ def write_outputs(data: str) -> None:
     DIST.mkdir(exist_ok=True)
     (DIST / "lexk-artifact.html").write_text(body, encoding="utf-8")
     sys.path.insert(0, str(ROOT / "bot"))
-    from export_bot_json import export  # noqa: E402
+    from export_bot_json import export, export_more  # noqa: E402
     bot = export(ROOT / "index.html", ROOT / "bot.json")
+    more = export_more(ROOT)
     sys.path.insert(0, str(ROOT / "tools"))
     from cards import update as update_cards  # noqa: E402
     cards_note = update_cards(bot)
-    print(f"index.html: {len(pages) // 1024} КБ · dist/lexk-artifact.html · {bot.name}: {bot.stat().st_size // 1024} КБ · позицій: {len(d['p'])}")
+    print(f"index.html: {len(pages) // 1024} КБ · dist/lexk-artifact.html · {bot.name}: {bot.stat().st_size // 1024} КБ · {more.name}: {more.stat().st_size // 1024} КБ · позицій: {len(d['p'])}")
     print(cards_note)
 
 
@@ -187,7 +188,13 @@ def main() -> int:
         pages, _ = assemble(read(ROOT / "data.json"))
         ok = read(ROOT / "index.html") == pages
         print("index.html зібрано з src/ і data.json" if ok else "index.html НЕ відповідає src/ і data.json: запустіть python3 tools/build.py")
-        return 0 if ok else 1
+        sys.path.insert(0, str(ROOT / "bot"))
+        from export_bot_json import more_text  # noqa: E402
+        have = {p["i"] for p in json.loads(read(ROOT / "bot.json"))["p"]}
+        more_ok = (ROOT / "bot-more.json").exists() and read(ROOT / "bot-more.json") == more_text(ROOT, have)
+        if not more_ok:
+            print("bot-more.json НЕ відповідає kpk.json і kk.json: запустіть python3 tools/build.py")
+        return 0 if ok and more_ok else 1
 
     if a.data_from:
         html = read(Path(a.data_from))

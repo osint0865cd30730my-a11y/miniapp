@@ -91,6 +91,30 @@ def facts(data: dict) -> list:
     return mixed
 
 
+def more_sources(root: Path) -> list:
+    return [json.loads((root / n).read_text(encoding="utf-8")) for n in ("kpk.json", "kk.json") if (root / n).exists()]
+
+
+def more_text(root: Path, have: set) -> str:
+    """bot-more.json: позиції бази ВС за КПК і КК (kpk.json, kk.json), яких немає в bot.json.
+    Окремий файл, бо bot.json читають ще й віджети iPhone: він має лишатися меншим за 4 МБ."""
+    seen, out = set(have), []
+    for src in more_sources(root):
+        for p in src["p"]:
+            if p["i"] not in seen:
+                seen.add(p["i"])
+                out.append(compact(p))
+    return json.dumps({"v": 1, "p": out}, ensure_ascii=False, separators=(",", ":"))
+
+
+def export_more(root) -> Path:
+    root = Path(root)
+    have = {p["i"] for p in json.loads((root / "bot.json").read_text(encoding="utf-8"))["p"]}
+    out = root / "bot-more.json"
+    out.write_text(more_text(root, have), encoding="utf-8")
+    return out
+
+
 def export(index_path, out_path=None) -> Path:
     index_path = Path(index_path)
     out_path = Path(out_path) if out_path else index_path.with_name("bot.json")
@@ -103,6 +127,10 @@ def export(index_path, out_path=None) -> Path:
                "ref": data.get("ref") or [],
                # f — заготовки «Цифри дня» для каналу (підрахунок з розділів «Покарання»)
                "f": facts(data)}
+    # статті, яких бракує в позиціях бази (kk.json, поле a): застосунок дописує їх сам, боту — тут
+    for src in more_sources(index_path.parent):
+        for p in payload["p"]:
+            p["r"] = p["r"] + [a for a in (src.get("a") or {}).get(str(p["i"]), []) if a not in p["r"]]
     out_path.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     return out_path
 
@@ -112,3 +140,6 @@ if __name__ == "__main__":
         raise SystemExit(__doc__)
     out = export(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
     print(f"{out}: {out.stat().st_size // 1024} КБ")
+    if out.name == "bot.json":
+        more = export_more(out.parent)
+        print(f"{more}: {more.stat().st_size // 1024} КБ")
