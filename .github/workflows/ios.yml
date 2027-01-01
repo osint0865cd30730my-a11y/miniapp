@@ -1,0 +1,21 @@
+name: LEX_K iOS
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['ios/**', 'tools/build_ios.py', '.github/workflows/ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          ls /Applications | grep -i xcode
+          which xcodegen || true
+          xcrun simctl list devices available | grep -i iphone | head -20
+          echo "::notice title=toolchain::$(xcodebuild -version | tr '\n' ' ') $(ls /Applications | grep -i xcode | tr '\n' ' ') xcodegen=$(which xcodegen || echo none)"
