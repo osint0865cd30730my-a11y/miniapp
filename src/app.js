@@ -167,7 +167,10 @@ function shareCode(){ const st=S.stacks[S.tab]||[], path=st.slice(1).map(x=>x.p=
   const o={i:S.inst,t:S.tab,s:path}; if(S.per!=="war") o.pe=S.per; if(S.rinst) o.ri=S.rinst; if(S.reg&&S.reg!=="*") o.r=S.reg; if(S.reg2) o.r2=S.reg2;
   return "s-"+b64u(JSON.stringify(o)); }
 function shareLink(){ return APP_LINK+"?startapp="+shareCode(); }
-function openShared(code){ try{ const o=JSON.parse(unb64u(code.slice(2))); if(!o||!o.t||!S.stacks[o.t]) return false;
+// Посилання може скласти будь-хто: HTML-символів у коді екрана не буває, тож такий код не відкриваємо
+const linkSafe=x=>x&&typeof x==="object"?Object.values(x).every(linkSafe):!/[<>"`]/.test(String(x));
+function openShared(code){ try{ const o=JSON.parse(unb64u(code.slice(2))); if(!o||!o.t||!Object.hasOwn(S.stacks,o.t)) return false;
+    if(!linkSafe(o)) return false;
     if(o.i) S.inst=o.i; S.tab=o.t; if(o.pe) S.per=o.pe; if(o.ri) S.rinst=o.ri; if(o.r) S.reg=o.r; if(o.r2) S.reg2=o.r2;
     S.stacks[o.t]=[{v:"home"}].concat((o.s||[]).filter(x=>Array.isArray(x)&&typeof x[0]==="string").map(x=>x.length>1?{v:x[0],p:x[1]}:{v:x[0]}));
     return true; }catch(_){ return false; } }
@@ -254,7 +257,7 @@ function vKin(k){ const kk=/^k\d+$/.test(k);
   if(kk?!KKD:!KPK) return header(kk?"Кримінальний кодекс":"Кримінальний процес",true)+'<div class="wrap">'+(kk?kkWait():kpkWait())+'</div>';
   const x=kinOf(k), f=(S.kinQ||{})[k]||"", l=byDate(x.ps), m=kinFind(l,f);
   return header(!kk?x.n:x.a&&x.a.length<=22?"Ст. "+x.a+" КК":x.a||x.n.length>40?KKS[x.s].t:x.n,true)+'<div class="wrap"><p class="note" style="margin-top:0">'+(kk&&x.a?esc(x.n)+(x.a.length>22?' (ст. '+esc(x.a)+' КК)':'')+' · ':'')+pzn(l.length)+' ВС, від найновіших</p>'+
-    (l.length>15?'<input class="search" id="kinq" data-k="'+k+'" type="search" placeholder="Пошук у цьому розділі" aria-label="Пошук у цьому розділі" value="'+esc(f)+'" autocomplete="off">':'')+
+    (l.length>15?'<input class="search" id="kinq" data-k="'+esc(k)+'" type="search" placeholder="Пошук у цьому розділі" aria-label="Пошук у цьому розділі" value="'+esc(f)+'" autocomplete="off">':'')+
     '<div id="kinres">'+kinList(m)+'</div></div>'; }
 const kinFind = (l,q) => { const t=words(q); return l.filter(p=>t.every(w=>hasW(p._s,w))); };
 const kinList = m => m.length?listHTML(m,350):'<p class="note">У цьому розділі такого не знайдено. Спробуйте інше слово або загальний пошук.</p>';
