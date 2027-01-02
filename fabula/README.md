@@ -1,14 +1,15 @@
 # Fabula — бот і черга постів каналу @fabula_crime
 
-Щодня о 19:00 (за Києвом) бот надсилає власникові чернетку поста з `queue.json`. У канал пост іде лише після «✅ Опублікувати».
+Щодня о 19:00 (за Києвом) бот надсилає власникові чернетку поста з приватної черги `queue.json`. У канал пост іде лише після «✅ Опублікувати».
+
+**Черга, картки й інструменти — у приватному репозиторії `fabula-content`** (з 02.01.2027). Сюди їх не повертати: цей репозиторій публічний, і майбутні пости видно всім.
 
 | Файл | Що це |
 | --- | --- |
 | `worker.js` | код бота для Cloudflare Workers (окремий воркер `fabula-bot`, не плутати з `bot/worker.js` LEX_K) |
-| `queue.json` | черга постів (дата, рубрика, текст, картка, кнопки, опитування) |
-| `cards/*.jpg` | картки 1080×1080, бот показує їх великим прев'ю над текстом |
-| `tools/week1.py` | тексти постів → `queue.json` і `tools/cards.json` |
-| `tools/cards.py` | малює картки з `tools/cards.json` (Playwright) |
+| `fabula-content`: `queue.json` | черга постів (дата, рубрика, текст, картка, кнопки, опитування) |
+| `fabula-content`: `cards/*.jpg` | картки 1080×1080 |
+| `fabula-content`: `tools/` | `week1.py` — тексти постів → `queue.json`; `cards.py` — малює картки |
 
 ## Запуск (один раз)
 
@@ -18,7 +19,8 @@
 4. **Змінні** (Settings → Variables and Secrets):
    - `BOT_TOKEN` — тип **Secret**, токен з кроку 1;
    - `CHANNEL` — `@fabula_crime`;
-   - `QUEUE_URL` — `https://osint0865cd30730my-a11y.github.io/miniapp/fabula/queue.json`;
+   - `QUEUE_REPO` — `osint0865cd30730my-a11y/fabula-content`;
+   - `GH_TOKEN` — тип **Secret**, ключ GitHub лише на читання (див. «Приватна черга»);
    - `OWNER_ID` — ваш id (див. крок 7; спершу можна пропустити).
 5. **Сховище.** Storage & Databases → Workers KV → Create → `fabula-state`. Воркер → Settings → Bindings → Add → KV namespace: змінна `STATE`, сховище `fabula-state`.
 6. **Розклад.** Воркер → Settings → Trigger events → Add → Cron: `0 17 * * *` (19:00 за Києвом узимку). З 29 березня, коли Україна перейде на літній час, змінити на `0 16 * * *`.
@@ -48,13 +50,8 @@ Telegram дозволяє ботам підпис до фото лише до 10
 
 Коли `OWNER_ID` вписано, `/setup` працює лише з ключем: напишіть боту `/setup`, він надішле адресу `…/setup?key=…`. Без ключа — «Not found».
 
-## Приватна черга (щоб пости не було видно наперед)
+## Приватна черга
 
-Воркер уміє брати `queue.json` і картки з приватного репозиторію. Поки змінних нижче немає, усе працює як раніше, з `QUEUE_URL`.
+Працює з 02.01.2027. Воркер бере `queue.json` і картки з `fabula-content` через `GH_TOKEN` і `QUEUE_REPO`.
 
-1. GitHub → New repository → назва `fabula-content`, **Private**. Перенести туди `queue.json`, `cards/`, `tools/` (структура та сама, без теки `fabula/`).
-2. GitHub → Settings → Developer settings → Fine-grained tokens → Generate: Repository access — лише `fabula-content`; Permissions → Contents: **Read-only**. Строк дії — на ваш розсуд (після закінчення бот перестане бачити чергу й напише про помилку).
-3. Воркер `fabula-bot` → Settings → Variables and Secrets: `GH_TOKEN` (тип **Secret**) — цей токен; `QUEUE_REPO` (Text) — `<власник>/fabula-content`.
-4. Deploy, потім адреса з `/setup` у боті: у відповіді має бути `"source": "private repo …"`. `/fabula` у боті — стан черги з приватного репозиторію.
-5. Картки Telegram тепер отримує через воркер (`/c/cards/…?k=…`, адреса з підписом, підібрати її не можна).
-
+Ключ GitHub: fine-grained, Repository access — лише `fabula-content`, Contents — **Read-only**. Чинний до 02.04.2027. Коли строк мине, бот перестане бачити чергу й напише про помилку: створити новий ключ і замінити `GH_TOKEN` у воркері.
