@@ -54,4 +54,4 @@ Telegram дозволяє ботам підпис до фото лише до 10
 
 Працює з 02.01.2027. Воркер бере `queue.json` і картки з `fabula-content` через `GH_TOKEN` і `QUEUE_REPO`.
 
-Ключ GitHub: fine-grained, Repository access — лише `fabula-content`, Contents — **Read-only**. Чинний до 01.02.2027 (типовий строк GitHub — 30 днів; при оновленні вибрати Expiration → Custom). Коли строк мине, бот перестане бачити чергу й напише про помилку: створити новий ключ і замінити `GH_TOKEN` у воркері.
+Ключ GitHub: fine-grained, Repository access — лише `fabula-content`, Contents — **Read-only**. Чинний до 31.12.2027 (типовий строк GitHub — 30 днів; при оновленні вибрати Expiration → Custom). Коли строк мине, бот перестане бачити чергу й напише про помилку: створити новий ключ і замінити `GH_TOKEN` у воркері.
